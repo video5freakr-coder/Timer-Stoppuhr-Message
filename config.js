@@ -17,7 +17,7 @@ export const FIREBASE_DATABASE_URL = "https://lern-timer-default-rtdb.europe-wes
 //  Leer lassen = kein Eintragen in Notion.
 // ─────────────────────────────────────────────────────────────
 
-export const NOTION_WORKER_URL = "";
+export const NOTION_WORKER_URL = "https://lern-timer-notion.video5freakr.workers.dev";
 
 // Seite, die „Notion öffnen“ in der Benachrichtigung aufruft (deine Study-Seite).
 export const NOTION_PAGE_URL = "https://www.notion.so/e4d1d8976ff483a3a5b6812f54aa235e";
