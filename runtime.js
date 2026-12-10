@@ -3,7 +3,7 @@
 // "verketteter" Timer und wird auch in minimierten Fenstern nur auf 1 Sekunde genau gebremst
 // (statt auf 1 Minute).
 
-import * as C from "./core.js?v=11.1";
+import * as C from "./core.js?v=11.2";
 
 export function createRuntime(controller, sounds, { alarmAllowed, ambientAllowed, onExpired, onCheck }) {
   let timeout = null;

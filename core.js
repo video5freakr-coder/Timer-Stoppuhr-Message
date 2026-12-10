@@ -2,7 +2,7 @@
 // Alle Zeiten sind absolute Zeitstempel in Millisekunden (Serverzeit-korrigiert).
 // Dadurch laufen Uhren nach einem Neuladen, Absturz oder Verbindungsabbruch korrekt weiter.
 
-export const VERSION = "11.1";
+export const VERSION = "11.2";
 export const SCHEMA = 10;
 export const MINUTE = 60000;
 export const HOUR = 60 * MINUTE;
@@ -202,14 +202,38 @@ export function isValidClockTime(value) {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value ?? ""));
 }
 
-// Nächster Zeitpunkt mit dieser Uhrzeit (lokale Zeit des Geräts). Ist sie heute vorbei: morgen.
+// Zeitpunkt dieser Uhrzeit (lokale Zeit) im Fenster von 12 Stunden vor bis 12 Stunden nach jetzt.
+// So ist 15:00 um 14:39 „gleich“, 14:35 „gerade vorbei“ und 01:00 um 23:00 „heute Nacht“.
 export function untilEnd(untilTime, now) {
   if (!isValidClockTime(untilTime)) return 0;
   const [hours, minutes] = untilTime.split(":").map(Number);
   const date = new Date(now);
   date.setHours(hours, minutes, 0, 0);
-  if (date.getTime() <= now) date.setDate(date.getDate() + 1);
+  if (date.getTime() < now - 12 * HOUR) date.setDate(date.getDate() + 1);
+  else if (date.getTime() > now + 12 * HOUR) date.setDate(date.getDate() - 1);
   return date.getTime();
+}
+
+const pad2 = value => String(value).padStart(2, "0");
+
+// Aktuelle Uhrzeit, auf 5 Minuten abgerundet (z.B. 14:39 → 14:35).
+export function clockTimeNow(now) {
+  const date = new Date(now);
+  return `${pad2(date.getHours())}:${pad2(Math.floor(date.getMinutes() / 5) * 5)}`;
+}
+
+// „Punkt n“: n-te volle Stunde ab jetzt (14:39 → Punkt 1 = 15:00, Punkt 2 = 16:00).
+export function clockTimeHour(n, now) {
+  const date = new Date(now);
+  return `${pad2((date.getHours() + Math.max(1, Math.round(n))) % 24)}:00`;
+}
+
+// Auf 5 Minuten runden (für die Eingabe der Uhrzeit).
+export function roundClockTime5(value) {
+  if (!isValidClockTime(value)) return "";
+  const [hours, minutes] = value.split(":").map(Number);
+  const total = (hours * 60 + Math.round(minutes / 5) * 5) % 1440;
+  return `${pad2(Math.floor(total / 60))}:${pad2(total % 60)}`;
 }
 
 // Noch nie gestartet (oder zurückgesetzt): zeigt live die Zeit bis zur gewählten Uhrzeit.
@@ -232,7 +256,7 @@ export function stopwatchMs(clock, now) {
 
 export function timerMs(clock, now) {
   if (clock.running) return clock.endsAt - now;
-  if (isUntilFresh(clock)) return clock.untilTime ? untilEnd(clock.untilTime, now) - now : 0;
+  if (isUntilFresh(clock)) return clock.untilTime ? Math.max(0, untilEnd(clock.untilTime, now) - now) : 0;
   return clock.remainingMs;
 }
 
@@ -309,7 +333,8 @@ export function start(clock, now) {
     clock.remainingMs = endsAt - now;
     clock.running = true;
     clock.expiryId = uid();
-    clock.alarmStoppedId = "";
+    // Liegt die Uhrzeit schon zurück, zählt der Timer still ins Minus (kein Alarm beim Start).
+    clock.alarmStoppedId = endsAt <= now ? clock.expiryId : "";
     return true;
   }
   if (clock.remainingMs > 0) {
@@ -348,7 +373,9 @@ export function toggle(clock, now) {
   return clock.running ? pause(clock, now) : start(clock, now);
 }
 
-export function reset(clock) {
+// Bei „Bis Uhrzeit“ setzt Zurücksetzen die Uhrzeit auf jetzt (auf 5 Minuten abgerundet).
+export function reset(clock, now = null) {
+  if (clock.kind === "timer" && clock.mode === "until" && Number.isFinite(now)) clock.untilTime = clockTimeNow(now);
   clock.running = false;
   clock.groupPaused = false;
   if (clock.kind === "stopwatch") {
@@ -403,13 +430,13 @@ export function setDuration(clock, durationMs) {
   return true;
 }
 
-export function setMode(clock, mode) {
+export function setMode(clock, mode, now = null) {
   if (clock.kind !== "timer" || clock.running) return false;
   const next = mode === "until" ? "until" : "duration";
   if (clock.mode === next) return false;
   clock.mode = next;
   if (next === "duration" && (clock.durationMs <= 0 || clock.durationMs > 24 * HOUR)) clock.durationMs = 25 * MINUTE;
-  reset(clock);
+  reset(clock, now);
   return true;
 }
 

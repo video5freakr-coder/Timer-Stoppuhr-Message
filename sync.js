@@ -3,7 +3,7 @@
 //           rooms/<Code>/presence/<Rolle>/<Sitzung> – wird beim Trennen automatisch entfernt
 //           rooms/<Code>/lastSeen/<Rolle>  – Zeitpunkt der letzten Verbindung
 
-import { VERSION, toRemote } from "./core.js?v=11.1";
+import { VERSION, toRemote } from "./core.js?v=11.2";
 
 export const FIREBASE_SDK_VERSION = "12.19.0";
 const SDK_BASE = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`;

@@ -1,16 +1,16 @@
 // Windows-App (installierbare Edge-App): volle Bedienung, Windows-Benachrichtigungen,
 // Alarmton und Mini-Fenster, das über allen Fenstern bleibt.
 
-import * as C from "./core.js?v=11.1";
-import * as CONFIG from "./config.js?v=11.1";
-import { createController, resolveRoom, setRoom } from "./app.js?v=11.1";
-import { startSync } from "./sync.js?v=11.1";
-import { SoundEngine } from "./sounds.js?v=11.1";
-import { mountClocks } from "./ui.js?v=11.1";
-import { createRuntime } from "./runtime.js?v=11.1";
-import { pipSupported, openPip } from "./pip.js?v=11.1";
-import { createNotionClient } from "./notion.js?v=11.1";
-import { $, setChip, serverState, peerState, wireCopyButtons, embedUrl } from "./shared-ui.js?v=11.1";
+import * as C from "./core.js?v=11.2";
+import * as CONFIG from "./config.js?v=11.2";
+import { createController, resolveRoom, setRoom } from "./app.js?v=11.2";
+import { startSync } from "./sync.js?v=11.2";
+import { SoundEngine } from "./sounds.js?v=11.2";
+import { mountClocks } from "./ui.js?v=11.2";
+import { createRuntime } from "./runtime.js?v=11.2";
+import { pipSupported, openPip } from "./pip.js?v=11.2";
+import { createNotionClient } from "./notion.js?v=11.2";
+import { $, setChip, serverState, peerState, wireCopyButtons, embedUrl } from "./shared-ui.js?v=11.2";
 
 const FIREBASE_DATABASE_URL = CONFIG.FIREBASE_DATABASE_URL || "";
 const NOTION_PAGE_URL = CONFIG.NOTION_PAGE_URL || "https://www.notion.so/";
@@ -71,7 +71,15 @@ function start(currentRoom) {
       return result;
     }
   };
-  const view = mountClocks($("clocks"), controller, sounds, { notion });
+  // Mini-Fenster pro Gruppe: Knopf ⧉ in jeder Gruppe (nur wenn Edge/Chrome es unterstützt).
+  const onPip = pipSupported() ? async groupId => {
+    try {
+      await openPip(controller, sounds, groupId);
+    } catch (error) {
+      view.showToast(`Mini-Fenster nicht möglich: ${error.message}`);
+    }
+  } : null;
+  const view = mountClocks($("clocks"), controller, sounds, { notion, onPip });
   const shownNotifications = new Map();
 
   controller.start();
@@ -82,6 +90,8 @@ function start(currentRoom) {
     onExpired(clock, now) {
       if (controller.notified.has(clock.expiryId)) return;
       controller.markNotified(clock.expiryId);
+      // „Bis Uhrzeit“ mit schon vergangener Uhrzeit gestartet: keine Meldung.
+      if (clock.alarmStoppedId === clock.expiryId && clock.endsAt <= clock.updatedAt) return;
       if (now - clock.endsAt <= C.LATE_LIMIT) showTimerNotification(clock);
     },
     onCheck({ now, wantsSound }) {
@@ -217,18 +227,6 @@ function start(currentRoom) {
 
   /* Mini-Fenster */
 
-  if (pipSupported()) {
-    $("pipButtons").hidden = false;
-    $("pipButtons").addEventListener("click", async event => {
-      const button = event.target.closest("[data-pip]");
-      if (!button) return;
-      try {
-        await openPip(controller, sounds, button.dataset.pip);
-      } catch (error) {
-        view.showToast(`Mini-Fenster nicht möglich: ${error.message}`);
-      }
-    });
-  }
 
   /* Study Tracker (Notion) */
 

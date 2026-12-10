@@ -2,7 +2,7 @@
 // Jede Änderung wird sofort lokal gespeichert (übersteht Neuladen und Abstürze)
 // und anschliessend an Firebase geschickt. Beim Verbinden gewinnt pro Uhr die neuere Änderung.
 
-import * as C from "./core.js?v=11.1";
+import * as C from "./core.js?v=11.2";
 
 const KEY_PREFIX = "lernTimer.v10";
 const LEGACY = {
@@ -297,11 +297,12 @@ export function createController({ role, room, databaseURL, startSync }) {
     },
 
     toggle(id) { return change(id, (clock, t) => C.toggle(clock, t)); },
-    reset(id) { return change(id, clock => C.reset(clock)); },
+    reset(id) { return change(id, (clock, t) => C.reset(clock, t)); },
     adjust(id, minutes) { return change(id, (clock, t) => C.adjust(clock, Number(minutes) * C.MINUTE, t)); },
     setDuration(id, ms) { return change(id, clock => C.setDuration(clock, ms)); },
     stopAlarm(id) { return change(id, clock => C.stopAlarm(clock)); },
-    setMode(id, mode) { return change(id, clock => C.setMode(clock, mode)); },
+    setMode(id, mode) { return change(id, (clock, t) => C.setMode(clock, mode, t)); },
+    setUntilHour(id, n) { return change(id, (clock, t) => C.setUntil(clock, C.clockTimeHour(n, t), t)); },
     setUntil(id, time) { return change(id, (clock, t) => C.setUntil(clock, time, t)); },
 
     rename(id, label) {
@@ -427,11 +428,11 @@ export function createController({ role, room, databaseURL, startSync }) {
     },
 
     resetAll() {
-      return changeMany(C.visibleClocks(clocks).map(clock => clock.id), clock => C.reset(clock));
+      return changeMany(C.visibleClocks(clocks).map(clock => clock.id), (clock, t) => C.reset(clock, t));
     },
 
     resetMany(ids) {
-      return changeMany(ids, clock => C.reset(clock));
+      return changeMany(ids, (clock, t) => C.reset(clock, t));
     },
 
     saveDevice() { writeJson(deviceKey, device); emit("device"); },

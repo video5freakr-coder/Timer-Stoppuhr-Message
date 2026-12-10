@@ -2,7 +2,7 @@
 // Der Browser darf nicht direkt mit Notion sprechen: Der geheime Notion-Schlüssel liegt nur im Worker.
 // Der Worker lässt nur Anfragen mit deinem Verbindungscode zu.
 
-import { studyDate } from "./core.js?v=11.1";
+import { studyDate } from "./core.js?v=11.2";
 
 export function createNotionClient({ workerUrl, room }) {
   const base = String(workerUrl || "").trim().replace(/\/$/, "");

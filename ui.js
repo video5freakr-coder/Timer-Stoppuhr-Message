@@ -2,7 +2,7 @@
 // Karten werden einmal aufgebaut und danach nur gezielt aktualisiert –
 // so verliert ein Eingabefeld nie den Fokus, wenn eine Änderung von der Gegenseite eintrifft.
 
-import * as C from "./core.js?v=11.1";
+import * as C from "./core.js?v=11.2";
 
 const AMBIENT_OPTIONS = Object.entries(C.AMBIENT)
   .map(([value, sound]) => `<option value="${value}">${sound.option}</option>`).join("");
@@ -25,7 +25,7 @@ const MASTER_ROW = `
 const STRUCTURE = `
   ${MASTER_ROW}
   <div class="pairs"></div>
-  <button class="soft add-group" type="button">＋ Neue Gruppe (Stoppuhr + Timer)</button>
+  <button class="soft add-group" type="button">＋ Neue Gruppe</button>
   ${MASTER_ROW}
   <p class="audio-hint" hidden>Klicke einmal hier hinein, damit der Browser Töne abspielen darf.</p>
   <div class="toast" hidden><span class="toast-text"></span><button type="button" class="toast-undo">Rückgängig</button></div>`;
@@ -33,6 +33,7 @@ const STRUCTURE = `
 const PAIR = `
   <div class="pair-head">
     <span class="pair-name"></span>
+    <button class="soft small pair-pip" type="button" title="Mini-Fenster für diese Gruppe" hidden>⧉</button>
     <button class="soft small pair-log" type="button" title="Gelernte Zeit der Stoppuhr in den Study Tracker eintragen, danach Stoppuhr und Timer zurücksetzen">⤴ In Datenbank</button>
     <button class="icon pair-del" type="button" aria-label="Gruppe löschen" title="Gruppe löschen">×</button>
   </div>
@@ -84,7 +85,15 @@ const TIMER_BODY = `
       <button type="button" data-action="mode" data-mode="duration">Dauer</button>
       <button type="button" data-action="mode" data-mode="until">Bis Uhrzeit</button>
     </div>
-    <label class="field until-field" data-role="until">Läuft bis (Uhrzeit)<input type="time" data-field="until" step="60"></label>
+    <div class="until-quick" data-role="until-quick">
+      <div class="quick-grid">
+        ${[1, 2, 3, 4].map(n => `<button type="button" data-action="hour" data-hour="${n}" title="Bis zur ${n}. vollen Stunde ab jetzt">Punkt ${n}</button>`).join("")}
+      </div>
+      <div class="quick-grid">
+        ${[1, 5, 10, 30].map(m => `<button type="button" data-action="adjust" data-minutes="${m}">+${m} min</button>`).join("")}
+      </div>
+    </div>
+    <label class="field until-field" data-role="until">Läuft bis (Uhrzeit)<input type="time" data-field="until" step="300"></label>
     <div class="inputs" data-role="duration">
       <label class="field">Stunden<input type="number" data-field="hours" min="0" max="99" inputmode="numeric"></label>
       <label class="field">Minuten<input type="number" data-field="minutes" min="0" max="59" inputmode="numeric"></label>
@@ -92,8 +101,8 @@ const TIMER_BODY = `
     </div>
     <div class="display timer-display">00:25:00</div>
     <div class="progress" aria-hidden="true"><span></span></div>
-    <div class="adjust-row">${adjustButtons(1)}</div>
-    <div class="adjust-row negative">${adjustButtons(-1)}</div>
+    <div class="adjust-row" data-role="adjust">${adjustButtons(1)}</div>
+    <div class="adjust-row negative" data-role="adjust">${adjustButtons(-1)}</div>
     <div class="controls">
       <button class="primary" type="button" data-action="toggle">Start</button>
       <button class="soft" type="button" data-action="reset">Zurücksetzen</button>
@@ -131,7 +140,8 @@ function setValue(element, value) {
 }
 
 // notion (optional): { enabled(), add(minutes) → Promise<{ after }> }
-export function mountClocks(root, controller, sounds, { notion = null } = {}) {
+// onPip (optional): öffnet das Mini-Fenster einer Gruppe (nur Windows-App).
+export function mountClocks(root, controller, sounds, { notion = null, onPip = null } = {}) {
   root.innerHTML = STRUCTURE;
   const pairsRoot = root.querySelector(".pairs");
   const pairs = new Map();
@@ -166,6 +176,8 @@ export function mountClocks(root, controller, sounds, { notion = null } = {}) {
       summaryValue: card.querySelector(".summary-value"),
       modeButtons: [...card.querySelectorAll('[data-action="mode"]')],
       untilBox: card.querySelector('[data-role="until"]'),
+      quickBox: card.querySelector('[data-role="until-quick"]'),
+      adjustRows: [...card.querySelectorAll('[data-role="adjust"]')],
       durationBox: card.querySelector('[data-role="duration"]'),
       fields: Object.fromEntries([...card.querySelectorAll("[data-field]")].map(input => [input.dataset.field, input])),
       soundNote: card.querySelector('[data-role="sound-note"]')
@@ -190,6 +202,8 @@ export function mountClocks(root, controller, sounds, { notion = null } = {}) {
     } else {
       const until = clock.mode === "until";
       refs.untilBox.hidden = !until;
+      refs.quickBox.hidden = !until;
+      refs.adjustRows.forEach(row => { row.hidden = until; });
       refs.durationBox.hidden = until;
       refs.modeButtons.forEach(button => {
         button.setAttribute("aria-pressed", String(button.dataset.mode === clock.mode));
@@ -255,6 +269,7 @@ export function mountClocks(root, controller, sounds, { notion = null } = {}) {
       list: element.querySelector(".pair-list"),
       toggle: element.querySelector(".pair-toggle"),
       log: element.querySelector(".pair-log"),
+      pip: element.querySelector(".pair-pip"),
       del: element.querySelector(".pair-del")
     };
     return element;
@@ -288,6 +303,7 @@ export function mountClocks(root, controller, sounds, { notion = null } = {}) {
       const refs = element._refs;
       setText(refs.name, group.label);
       refs.del.disabled = !controller.canDeleteGroup();
+      refs.pip.hidden = !onPip;
       refs.log.hidden = !group.stopwatches.length;
       refs.log.disabled = logging.has(group.id);
       element._clockIds = group.clocks.map(clock => clock.id);
@@ -352,13 +368,24 @@ export function mountClocks(root, controller, sounds, { notion = null } = {}) {
     if (once !== true) requestAnimationFrame(frame);
   }
 
-  function showToast(message, undo) {
+  // Mit „Rückgängig“: 2 Sekunden sichtbar, sonst 4. Solange die Maus darauf ist, bleibt sie stehen.
+  let toastDuration = 4000;
+  let toastHover = false;
+  function hideToastLater() {
     clearTimeout(toastTimer);
+    if (toastHover) return;
+    toastTimer = setTimeout(() => { toast.hidden = true; toastUndo = null; }, toastDuration);
+  }
+  toast.addEventListener("mouseenter", () => { toastHover = true; clearTimeout(toastTimer); });
+  toast.addEventListener("mouseleave", () => { toastHover = false; if (!toast.hidden) hideToastLater(); });
+
+  function showToast(message, undo) {
     toastUndo = undo;
     setText(toast.querySelector(".toast-text"), message);
     toast.querySelector(".toast-undo").hidden = !undo;
     toast.hidden = false;
-    toastTimer = setTimeout(() => { toast.hidden = true; toastUndo = null; }, 9000);
+    toastDuration = undo ? 2000 : 4000;
+    hideToastLater();
   }
 
   function readDuration(card) {
@@ -418,6 +445,8 @@ export function mountClocks(root, controller, sounds, { notion = null } = {}) {
         if (controller.removeMany(ids)) showToast(`„${name}“ gelöscht`, () => controller.restore(saved));
       } else if (target.classList.contains("pair-log")) {
         logGroup(pair);
+      } else if (target.classList.contains("pair-pip")) {
+        onPip?.(pair.dataset.group);
       }
       return;
     }
@@ -440,6 +469,8 @@ export function mountClocks(root, controller, sounds, { notion = null } = {}) {
       const saved = controller.snapshot([clock.id]);
       controller.reset(clock.id);
       if (active) showToast(`„${clock.label}“ zurückgesetzt`, () => controller.restore(saved));
+    } else if (action === "hour") {
+      controller.setUntilHour(clock.id, Number(target.dataset.hour));
     } else if (action === "mode") {
       controller.setMode(clock.id, target.dataset.mode);
     } else if (action === "adjust") {
@@ -459,7 +490,12 @@ export function mountClocks(root, controller, sounds, { notion = null } = {}) {
     const value = event.target.type === "checkbox" ? event.target.checked : event.target.value;
 
     if (["hours", "minutes", "seconds"].includes(field)) controller.setDuration(clock.id, readDuration(card));
-    else if (field === "until") { if (C.isValidClockTime(value)) controller.setUntil(clock.id, value); }
+    else if (field === "until") {
+      // Nur 5-Minuten-Schritte (z.B. 14:37 → 14:35).
+      const rounded = C.roundClockTime5(value);
+      if (rounded) controller.setUntil(clock.id, rounded) || setValue(event.target, clock.untilTime);
+      if (rounded && rounded !== value) event.target.value = rounded;
+    }
     else if (field === "label") controller.rename(clock.id, value) || setValue(event.target, clock.label);
     else if (field === "sound-enabled") controller.setSound(clock.id, { enabled: value });
     else if (field === "sound-type") controller.setSound(clock.id, { type: value });

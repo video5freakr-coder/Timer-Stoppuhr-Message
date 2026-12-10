@@ -1,4 +1,4 @@
-# Lern-Timer v11.1
+# Lern-Timer v11.2
 
 Stoppuhren und Timer für Notion, mit einer Windows-App für Benachrichtigungen, Alarmton und ein Mini-Fenster, das immer im Vordergrund bleibt.
 
@@ -7,11 +7,12 @@ Stoppuhren und Timer für Notion, mit einer Windows-App für Benachrichtigungen,
 - **Gruppen:** Stoppuhr und Timer gehören jetzt als Paar zusammen (Gruppe 1 = Stoppuhr 1 + Timer 1 usw.). Jede Gruppe hat eine eigene Box mit „Gruppe starten/pausieren/fortsetzen“ und „Gruppe zurücksetzen“. „Alle starten“ und „Alle zurücksetzen“ gibt es weiterhin für alles. Neue Gruppen fügst du unten mit „＋ Neue Gruppe“ hinzu.
 - **„⤴ In Datenbank“** in jeder Gruppe: trägt die Zeit der Stoppuhr in den Study Tracker in Notion ein (Spalte „Zeit“ von heute, wird zur bisherigen Zeit dazugezählt). Gerundet wird nach deiner Regel: 0–44 Sekunden ab, 45–59 Sekunden auf. Bis 4 Uhr morgens zählt die Zeit noch zum Vortag. Erst wenn Notion den Eintrag bestätigt, werden Stoppuhr und Timer zurückgesetzt – bei einem Fehler geht keine Zeit verloren.
 - **Study Tracker in der Windows-App:** heute und diese Woche gelernte Zeit, „Session“ ändern, Minuten von Hand nachtragen – ohne Notion zu öffnen.
-- **Timer „Bis Uhrzeit“:** Im Timer zwischen „Dauer“ und „Bis Uhrzeit“ wählen. Der Timer läuft dann bis zur gewählten Uhrzeit (liegt sie heute schon zurück: bis morgen). Die +/− Knöpfe verschieben die Uhrzeit.
+- **Timer „Bis Uhrzeit“:** Im Timer zwischen „Dauer“ und „Bis Uhrzeit“ wählen. Links „Punkt 1–4“ (nächste volle Stunde ab jetzt, also um 14:39 Punkt 1 = 15:00, Punkt 2 = 16:00 …), rechts +1/+5/+10/+30 min. Die Uhrzeit lässt sich in 5-Minuten-Schritten eingeben. Ist sie erreicht, zählt der Timer rot ins Minus weiter. „Zurücksetzen“ setzt die Uhrzeit auf jetzt.
 - **±5 Sekunden:** kleiner, etwas hellerer Knopf ganz links in den +/− Reihen des Timers.
 - **Benachrichtigung:** „Alarm stoppen“ und „Stoppen und Notion öffnen“ statt „Noch 5 Min.“.
-- **Weisser Balken oben im Notion-Widget:** öffnet die Windows-App direkt in Microsoft Edge, auch wenn Firefox dein Standardbrowser ist.
-- **Mini-Fenster kleiner und schlanker:** dünnere Schrift, die mit dem Fenster mitwächst. Drei Knöpfe in der Windows-App: „⧉ Beide“, „⧉ Stoppuhr“, „⧉ Timer“. Fährst du mit der Maus über das Mini-Fenster, kannst du dort ebenfalls umschalten.
+- **„Windows-App öffnen und verbinden“** steht im Notion-Widget jetzt direkt unter „Alle starten / Alle zurücksetzen“.
+- **Mini-Fenster pro Gruppe:** Knopf ⧉ in jeder Gruppe der Windows-App. Es zeigt nur die Zahlen, den Namen klein darüber. Fährst du mit der Maus darüber, kannst du zwischen Beide / Stoppuhr / Timer wählen. Klingelt der Timer, stoppt ein Klick auf seine Zeit den Alarm. (Browser erlauben nur ein Mini-Fenster gleichzeitig – ⧉ einer anderen Gruppe wechselt die Gruppe.)
+- **„Rückgängig“-Meldung** bleibt nur 2 Sekunden, solange die Maus nicht darauf ist.
 - **Reizarme Klänge:** Alarme „Sanfte Marimba“, „Kalimba“, „Tiefer Gong“ und „Atemton“ – sie beginnen leise und werden über 25 Sekunden lauter. Für Stoppuhren „Braunes Rauschen“ und „Ventilator“ – gleichmässig, ohne einzelne Töne.
 
 ## Was v10 schon konnte
@@ -93,10 +94,6 @@ Der Browser darf aus Sicherheitsgründen nicht direkt mit Notion sprechen. Dafü
 
 Ändert sich einmal dein Verbindungscode, musst du `ROOM_CODE` im Worker ebenfalls ändern.
 
-### 7. Windows-App direkt in Edge öffnen
-
-Der weisse Balken oben im Notion-Widget öffnet die App über `microsoft-edge:` immer in Edge. Damit sie im App-Fenster statt in einem Edge-Tab aufgeht: in Edge `edge://apps` → Lern-Timer → **Links öffnen in der App** (falls angeboten) einschalten. Fragt Windows beim ersten Klick nach, „Microsoft Edge öffnen“ erlauben.
-
 ## Wichtig zu wissen
 
 - Die Windows-App muss **geöffnet** sein (minimiert reicht), damit sie Benachrichtigungen zeigen kann.
@@ -105,7 +102,7 @@ Der weisse Balken oben im Notion-Widget öffnet die App über `microsoft-edge:` 
 
 ## Künftige Updates
 
-Bei jeder neuen Version die Dateien wieder hochladen. Die Versionsnummer steckt in den Dateiverweisen (`?v=11.1`), damit Browser nicht mit alten Dateien weiterarbeiten. Die Notion-URL musst du nicht mehr ändern. `config.js` beim Hochladen nicht überschreiben (oder danach die Adressen wieder eintragen). **Ausnahme v11:** `config.js` hat neue Zeilen für Notion. Lade sie einmal mit hoch – die Firebase-Adresse ist darin schon eingetragen.
+Bei jeder neuen Version die Dateien wieder hochladen. Die Versionsnummer steckt in den Dateiverweisen (`?v=11.2`), damit Browser nicht mit alten Dateien weiterarbeiten. Die Notion-URL musst du nicht mehr ändern. `config.js` beim Hochladen nicht überschreiben (oder danach die Adressen wieder eintragen). **Ausnahme v11:** `config.js` hat neue Zeilen für Notion. Lade sie einmal mit hoch – die Firebase-Adresse ist darin schon eingetragen.
 
 ## Statusanzeigen
 
