@@ -2,7 +2,7 @@
 // Karten werden einmal aufgebaut und danach nur gezielt aktualisiert –
 // so verliert ein Eingabefeld nie den Fokus, wenn eine Änderung von der Gegenseite eintrifft.
 
-import * as C from "./core.js?v=10.0";
+import * as C from "./core.js?v=11.1";
 
 const AMBIENT_OPTIONS = Object.entries(C.AMBIENT)
   .map(([value, sound]) => `<option value="${value}">${sound.option}</option>`).join("");
@@ -24,23 +24,23 @@ const MASTER_ROW = `
 
 const STRUCTURE = `
   ${MASTER_ROW}
-  <section class="group">
-    <div class="group-head">
-      <h2>Stoppuhren</h2>
-      <button class="icon add" type="button" data-add="stopwatch" aria-label="Stoppuhr hinzufügen" title="Stoppuhr hinzufügen">＋</button>
-    </div>
-    <div class="list" data-list="stopwatch"></div>
-  </section>
-  <section class="group">
-    <div class="group-head">
-      <h2>Timer</h2>
-      <button class="icon add" type="button" data-add="timer" aria-label="Timer hinzufügen" title="Timer hinzufügen">＋</button>
-    </div>
-    <div class="list" data-list="timer"></div>
-  </section>
+  <div class="pairs"></div>
+  <button class="soft add-group" type="button">＋ Neue Gruppe (Stoppuhr + Timer)</button>
   ${MASTER_ROW}
   <p class="audio-hint" hidden>Klicke einmal hier hinein, damit der Browser Töne abspielen darf.</p>
   <div class="toast" hidden><span class="toast-text"></span><button type="button" class="toast-undo">Rückgängig</button></div>`;
+
+const PAIR = `
+  <div class="pair-head">
+    <span class="pair-name"></span>
+    <button class="soft small pair-log" type="button" title="Gelernte Zeit der Stoppuhr in den Study Tracker eintragen, danach Stoppuhr und Timer zurücksetzen">⤴ In Datenbank</button>
+    <button class="icon pair-del" type="button" aria-label="Gruppe löschen" title="Gruppe löschen">×</button>
+  </div>
+  <div class="pair-row">
+    <button class="soft pair-toggle" type="button" data-mode="start">${ICONS.play}<span>Gruppe starten</span></button>
+    <button class="soft pair-reset" type="button">↺ Gruppe zurücksetzen</button>
+  </div>
+  <div class="list pair-list"></div>`;
 
 const SUMMARY = `
   <summary>
@@ -71,14 +71,21 @@ const STOPWATCH_BODY = `
     </details>
   </div>`;
 
-const adjustButtons = sign => [1, 5, 10, 30]
-  .map(minutes => `<button type="button" data-action="adjust" data-minutes="${sign * minutes}">${sign > 0 ? "+" : "−"}${minutes} min</button>`)
-  .join("");
+const adjustButtons = sign =>
+  `<button type="button" class="seconds" data-action="adjust" data-minutes="${sign * 5 / 60}" title="${sign > 0 ? "5 Sekunden mehr" : "5 Sekunden weniger"}">${sign > 0 ? "+" : "−"}5 s</button>` +
+  [1, 5, 10, 30]
+    .map(minutes => `<button type="button" data-action="adjust" data-minutes="${sign * minutes}">${sign > 0 ? "+" : "−"}${minutes} min</button>`)
+    .join("");
 
 const TIMER_BODY = `
   ${SUMMARY}
   <div class="content">
-    <div class="inputs">
+    <div class="mode-switch" role="group" aria-label="Timer-Art">
+      <button type="button" data-action="mode" data-mode="duration">Dauer</button>
+      <button type="button" data-action="mode" data-mode="until">Bis Uhrzeit</button>
+    </div>
+    <label class="field until-field" data-role="until">Läuft bis (Uhrzeit)<input type="time" data-field="until" step="60"></label>
+    <div class="inputs" data-role="duration">
       <label class="field">Stunden<input type="number" data-field="hours" min="0" max="99" inputmode="numeric"></label>
       <label class="field">Minuten<input type="number" data-field="minutes" min="0" max="59" inputmode="numeric"></label>
       <label class="field">Sekunden<input type="number" data-field="seconds" min="0" max="59" inputmode="numeric"></label>
@@ -123,13 +130,13 @@ function setValue(element, value) {
   }
 }
 
-export function mountClocks(root, controller, sounds) {
+// notion (optional): { enabled(), add(minutes) → Promise<{ after }> }
+export function mountClocks(root, controller, sounds, { notion = null } = {}) {
   root.innerHTML = STRUCTURE;
-  const lists = {
-    stopwatch: root.querySelector('[data-list="stopwatch"]'),
-    timer: root.querySelector('[data-list="timer"]')
-  };
+  const pairsRoot = root.querySelector(".pairs");
+  const pairs = new Map();
   const cards = new Map();
+  const logging = new Set();
   const toast = root.querySelector(".toast");
   const audioHint = root.querySelector(".audio-hint");
   let toastTimer = null;
@@ -157,6 +164,9 @@ export function mountClocks(root, controller, sounds) {
       progress: card.querySelector(".progress span"),
       alarmStop: card.querySelector(".alarm-stop"),
       summaryValue: card.querySelector(".summary-value"),
+      modeButtons: [...card.querySelectorAll('[data-action="mode"]')],
+      untilBox: card.querySelector('[data-role="until"]'),
+      durationBox: card.querySelector('[data-role="duration"]'),
       fields: Object.fromEntries([...card.querySelectorAll("[data-field]")].map(input => [input.dataset.field, input])),
       soundNote: card.querySelector('[data-role="sound-note"]')
     };
@@ -178,10 +188,20 @@ export function mountClocks(root, controller, sounds) {
       setText(refs.summaryValue, clock.sound.enabled ? C.AMBIENT[clock.sound.type].label : "Klang aus");
       card.classList.toggle("muted", !clock.sound.enabled);
     } else {
-      const seconds = Math.floor(clock.durationMs / 1000);
-      setValue(fields.hours, Math.floor(seconds / 3600));
-      setValue(fields.minutes, Math.floor(seconds / 60) % 60);
-      setValue(fields.seconds, seconds % 60);
+      const until = clock.mode === "until";
+      refs.untilBox.hidden = !until;
+      refs.durationBox.hidden = until;
+      refs.modeButtons.forEach(button => {
+        button.setAttribute("aria-pressed", String(button.dataset.mode === clock.mode));
+        button.disabled = clock.running;
+      });
+      setValue(fields.until, clock.untilTime);
+      if (!until) {
+        const seconds = Math.floor(clock.durationMs / 1000);
+        setValue(fields.hours, Math.floor(seconds / 3600));
+        setValue(fields.minutes, Math.floor(seconds / 60) % 60);
+        setValue(fields.seconds, seconds % 60);
+      }
       ["hours", "minutes", "seconds"].forEach(name => { fields[name].disabled = clock.running; });
       setValue(fields["alarm-enabled"], clock.alarm.enabled);
       setValue(fields["alarm-type"], clock.alarm.type);
@@ -214,45 +234,112 @@ export function mountClocks(root, controller, sounds) {
       card.classList.toggle("overrun", ms < 0 || (clock.running && ms <= 0));
       card.classList.toggle("ringing", ringing);
       refs.alarmStop.hidden = !ringing;
-      const fraction = clock.durationMs > 0 ? Math.min(1, Math.max(0, ms / clock.durationMs)) : 0;
+      const fresh = C.isUntilFresh(clock);
+      const fraction = fresh ? 1 : clock.durationMs > 0 ? Math.min(1, Math.max(0, ms / clock.durationMs)) : 0;
       const width = ms <= 0 && clock.expiryId ? "100%" : `${(fraction * 100).toFixed(2)}%`;
       if (refs.progress.style.width !== width) refs.progress.style.width = width;
-      const label = clock.running ? "Pause" : ms === clock.durationMs ? "Start" : "Weiter";
+      const label = clock.running ? "Pause" : (fresh || ms === clock.durationMs) ? "Start" : "Weiter";
       setText(refs.toggle, label);
-      refs.toggle.disabled = !clock.running && clock.durationMs <= 0 && ms === 0;
+      refs.toggle.disabled = !clock.running && (fresh ? !clock.untilTime : clock.durationMs <= 0 && ms === 0);
       ["hours", "minutes", "seconds"].forEach(name => { refs.fields[name].disabled = clock.running; });
     }
   }
 
+  function buildPair(group) {
+    const element = document.createElement("section");
+    element.className = "pair";
+    element.dataset.group = group.id;
+    element.innerHTML = PAIR;
+    element._refs = {
+      name: element.querySelector(".pair-name"),
+      list: element.querySelector(".pair-list"),
+      toggle: element.querySelector(".pair-toggle"),
+      log: element.querySelector(".pair-log"),
+      del: element.querySelector(".pair-del")
+    };
+    return element;
+  }
+
+  function setModeButton(button, mode, labels) {
+    if (button.dataset.mode === mode) return;
+    button.dataset.mode = mode;
+    button.innerHTML = `${mode === "pause" ? ICONS.pause : ICONS.play}<span>${labels[mode]}</span>`;
+  }
+
   function syncStructure() {
-    for (const kind of ["stopwatch", "timer"]) {
-      const list = lists[kind];
-      const visible = C.visibleClocks(controller.clocks, kind);
-      const ids = new Set(visible.map(clock => clock.id));
-      for (const [id, card] of cards) {
-        if (card.dataset.kind === kind && !ids.has(id)) {
-          card.remove();
-          cards.delete(id);
-        }
+    const groups = C.groupsOf(controller.clocks);
+    const groupIds = new Set(groups.map(group => group.id));
+    const clockIds = new Set(groups.flatMap(group => group.clocks.map(clock => clock.id)));
+
+    for (const [id, card] of cards) {
+      if (!clockIds.has(id)) { card.remove(); cards.delete(id); }
+    }
+    for (const [id, element] of pairs) {
+      if (!groupIds.has(id)) { element.remove(); pairs.delete(id); }
+    }
+
+    groups.forEach((group, index) => {
+      let element = pairs.get(group.id);
+      if (!element) {
+        element = buildPair(group);
+        pairs.set(group.id, element);
       }
-      visible.forEach((clock, index) => {
+      if (pairsRoot.children[index] !== element) pairsRoot.insertBefore(element, pairsRoot.children[index] || null);
+      const refs = element._refs;
+      setText(refs.name, group.label);
+      refs.del.disabled = !controller.canDeleteGroup();
+      refs.log.hidden = !group.stopwatches.length;
+      refs.log.disabled = logging.has(group.id);
+      element._clockIds = group.clocks.map(clock => clock.id);
+      setModeButton(refs.toggle, C.masterMode(controller.clocks, element._clockIds),
+        { resume: "Gruppe fortsetzen", pause: "Gruppe pausieren", start: "Gruppe starten" });
+
+      group.clocks.forEach((clock, position) => {
         let card = cards.get(clock.id);
         if (!card) {
           card = build(clock);
           cards.set(clock.id, card);
         }
-        if (list.children[index] !== card) list.insertBefore(card, list.children[index] || null);
+        if (refs.list.children[position] !== card) refs.list.insertBefore(card, refs.list.children[position] || null);
         updateStatic(card, clock);
       });
-    }
-    const mode = C.masterMode(controller.clocks);
-    const label = { resume: "Alle fortsetzen", pause: "Alle pausieren", start: "Alle starten" }[mode];
-    root.querySelectorAll(".master-toggle").forEach(button => {
-      if (button.dataset.mode === mode) return;
-      button.dataset.mode = mode;
-      button.innerHTML = `${mode === "pause" ? ICONS.pause : ICONS.play}<span>${label}</span>`;
     });
+
+    const mode = C.masterMode(controller.clocks);
+    root.querySelectorAll(".master-toggle").forEach(button => setModeButton(button, mode,
+      { resume: "Alle fortsetzen", pause: "Alle pausieren", start: "Alle starten" }));
     frame(true);
+  }
+
+  async function logGroup(element) {
+    const groupId = element.dataset.group;
+    const group = C.groupsOf(controller.clocks).find(item => item.id === groupId);
+    if (!group || logging.has(groupId)) return;
+    if (!notion?.enabled()) {
+      showToast("Notion ist noch nicht eingerichtet (siehe README, Abschnitt „Notion-Anbindung“).");
+      return;
+    }
+    const now = controller.now();
+    const ms = group.stopwatches.reduce((sum, clock) => sum + C.stopwatchMs(clock, now), 0);
+    const minutes = C.roundMinutes(ms);
+    if (minutes < 1) {
+      showToast("Unter einer Minute gelernt – nichts eingetragen.");
+      return;
+    }
+    logging.add(groupId);
+    syncStructure();
+    showToast(`Trage ${C.formatHM(minutes)} ein …`);
+    try {
+      const result = await notion.add(minutes);
+      // Erst nach erfolgreichem Eintrag zurücksetzen – sonst geht keine Zeit verloren.
+      controller.resetMany(group.clocks.map(clock => clock.id));
+      showToast(`+${C.formatHM(minutes)} eingetragen · heute total ${C.formatHM(result.after)}`);
+    } catch (error) {
+      showToast(`Nicht eingetragen: ${error.message || error}. Die Uhren laufen unverändert weiter.`);
+    } finally {
+      logging.delete(groupId);
+      syncStructure();
+    }
   }
 
   function frame(once = false) {
@@ -307,9 +394,31 @@ export function mountClocks(root, controller, sounds) {
       showToast("Alle Uhren zurückgesetzt", () => controller.restore(saved));
       return;
     }
-    if (target.dataset.add) {
-      const id = controller.add(target.dataset.add);
-      requestAnimationFrame(() => cards.get(id)?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    if (target.classList.contains("add-group")) {
+      const id = controller.addGroup();
+      requestAnimationFrame(() => pairs.get(id)?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+      return;
+    }
+    const pair = target.closest(".pair");
+    if (pair && target.closest(".pair-head, .pair-row")) {
+      const ids = pair._clockIds || [];
+      if (target.classList.contains("pair-toggle")) {
+        sounds.unlock();
+        controller.master(ids);
+      } else if (target.classList.contains("pair-reset")) {
+        const active = ids.filter(id => controller.clocks[id] && C.isActive(controller.clocks[id], controller.now()));
+        if (!active.length) return;
+        const saved = controller.snapshot(ids);
+        controller.resetMany(ids);
+        showToast("Gruppe zurückgesetzt", () => controller.restore(saved));
+      } else if (target.classList.contains("pair-del")) {
+        if (!controller.canDeleteGroup()) return;
+        const saved = controller.snapshot(ids);
+        const name = pair._refs.name.textContent;
+        if (controller.removeMany(ids)) showToast(`„${name}“ gelöscht`, () => controller.restore(saved));
+      } else if (target.classList.contains("pair-log")) {
+        logGroup(pair);
+      }
       return;
     }
 
@@ -331,6 +440,8 @@ export function mountClocks(root, controller, sounds) {
       const saved = controller.snapshot([clock.id]);
       controller.reset(clock.id);
       if (active) showToast(`„${clock.label}“ zurückgesetzt`, () => controller.restore(saved));
+    } else if (action === "mode") {
+      controller.setMode(clock.id, target.dataset.mode);
     } else if (action === "adjust") {
       controller.adjust(clock.id, Number(target.dataset.minutes));
     } else if (action === "stop-alarm") {
@@ -348,6 +459,7 @@ export function mountClocks(root, controller, sounds) {
     const value = event.target.type === "checkbox" ? event.target.checked : event.target.value;
 
     if (["hours", "minutes", "seconds"].includes(field)) controller.setDuration(clock.id, readDuration(card));
+    else if (field === "until") { if (C.isValidClockTime(value)) controller.setUntil(clock.id, value); }
     else if (field === "label") controller.rename(clock.id, value) || setValue(event.target, clock.label);
     else if (field === "sound-enabled") controller.setSound(clock.id, { enabled: value });
     else if (field === "sound-type") controller.setSound(clock.id, { type: value });

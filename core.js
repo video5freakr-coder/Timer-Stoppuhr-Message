@@ -2,7 +2,7 @@
 // Alle Zeiten sind absolute Zeitstempel in Millisekunden (Serverzeit-korrigiert).
 // Dadurch laufen Uhren nach einem Neuladen, Absturz oder Verbindungsabbruch korrekt weiter.
 
-export const VERSION = "10.0";
+export const VERSION = "11.1";
 export const SCHEMA = 10;
 export const MINUTE = 60000;
 export const HOUR = 60 * MINUTE;
@@ -16,8 +16,13 @@ export const AMBIENT = {
   bowl: { label: "Klangschalen", option: "Klangschalen", note: "Sanfter Hintergrund mit regelmässigen Klangschalen." },
   deep: { label: "Ambient", option: "Tiefe Ambient-Fläche", note: "Langsame, tiefe Ambient-Fläche ohne helle Töne." },
   rain: { label: "Regen", option: "Regen", note: "Gleichmässiger Regen mit einzelnen weicheren Tropfen." },
-  ocean: { label: "Wellen am Meer", option: "Wellen am Meer", note: "Langsames Meeresrauschen mit anschwellenden und abklingenden Wellen." }
+  ocean: { label: "Wellen am Meer", option: "Wellen am Meer", note: "Langsames Meeresrauschen mit anschwellenden und abklingenden Wellen." },
+  brown: { label: "Braunes Rauschen", option: "Braunes Rauschen – reizarm", note: "Tiefes, völlig gleichmässiges Rauschen ohne einzelne Töne oder Ereignisse." },
+  fan: { label: "Ventilator", option: "Ventilator – reizarm", note: "Weiches, gleichmässiges Luftrauschen wie ein leiser Ventilator." }
 };
+
+// Reizarme Klänge: ohne plötzliche Ereignisse bzw. mit langsamem Einblenden.
+export const GENTLE_AMBIENT = new Set(["brown", "fan", "deep", "ocean"]);
 
 export const ALARMS = {
   egg: "Eieruhr",
@@ -25,8 +30,15 @@ export const ALARMS = {
   digital: "Digitaler Doppelton",
   classic: "Klassischer Wecker",
   stopwatch: "Stoppuhr-Piepton",
-  chime: "Sanftes Chime"
+  chime: "Sanftes Chime",
+  marimba: "Sanfte Marimba – reizarm",
+  kalimba: "Kalimba – reizarm",
+  gong: "Tiefer Gong – reizarm",
+  breath: "Atemton – reizarm"
 };
+
+// Diese Alarme beginnen leise und werden über 25 Sekunden lauter.
+export const GENTLE_ALARMS = new Set(["marimba", "kalimba", "gong", "breath"]);
 
 export const ALARM_DURATIONS = {
   "30": { label: "30 Sekunden", short: "30 Sek." },
@@ -75,11 +87,12 @@ const text = (value, fallback, max = 60) => {
 
 /* ---------- Erzeugen ---------- */
 
-function baseClock(kind, { id, label, order, now }) {
+function baseClock(kind, { id, label, order, now, group }) {
   return {
     id: id || uid(),
     kind,
     label,
+    group: group || "",
     order: finite(order, now || 0),
     updatedAt: finite(now, 0),
     rev: uid(),
@@ -89,9 +102,9 @@ function baseClock(kind, { id, label, order, now }) {
   };
 }
 
-export function createStopwatch({ id, label = "Stoppuhr 1", order, now = 0, soundEnabled = true } = {}) {
+export function createStopwatch({ id, label = "Stoppuhr 1", order, now = 0, soundEnabled = true, group = "" } = {}) {
   return {
-    ...baseClock("stopwatch", { id, label, order, now }),
+    ...baseClock("stopwatch", { id, label, order, now, group }),
     running: false,
     startedAt: 0,
     elapsedMs: 0,
@@ -99,10 +112,12 @@ export function createStopwatch({ id, label = "Stoppuhr 1", order, now = 0, soun
   };
 }
 
-export function createTimer({ id, label = "Timer 1", order, now = 0, durationMs = 25 * MINUTE } = {}) {
+export function createTimer({ id, label = "Timer 1", order, now = 0, durationMs = 25 * MINUTE, group = "" } = {}) {
   return {
-    ...baseClock("timer", { id, label, order, now }),
+    ...baseClock("timer", { id, label, order, now, group }),
     durationMs,
+    mode: "duration",
+    untilTime: "",
     running: false,
     endsAt: 0,
     remainingMs: durationMs,
@@ -133,6 +148,7 @@ export function normalizeClock(raw) {
     id,
     kind,
     label: text(raw.label, kind === "timer" ? "Timer" : "Stoppuhr"),
+    group: String(raw.group ?? "").replace(/[.#$/[\]]/g, "").slice(0, 64),
     order: finite(raw.order, 0),
     updatedAt: finite(raw.updatedAt, 0),
     rev: String(raw.rev ?? ""),
@@ -155,6 +171,8 @@ export function normalizeClock(raw) {
   } else {
     const alarm = raw.alarm && typeof raw.alarm === "object" ? raw.alarm : {};
     clock.durationMs = Math.max(0, Math.min(finite(raw.durationMs, 25 * MINUTE), 100 * HOUR));
+    clock.mode = raw.mode === "until" ? "until" : "duration";
+    clock.untilTime = isValidClockTime(raw.untilTime) ? String(raw.untilTime) : "";
     clock.running = raw.running === true;
     clock.endsAt = finite(raw.endsAt, 0);
     clock.remainingMs = finite(raw.remainingMs, clock.durationMs);
@@ -178,6 +196,34 @@ export function toRemote(clock) {
   return copy;
 }
 
+/* ---------- Timer „bis Uhrzeit“ ---------- */
+
+export function isValidClockTime(value) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value ?? ""));
+}
+
+// Nächster Zeitpunkt mit dieser Uhrzeit (lokale Zeit des Geräts). Ist sie heute vorbei: morgen.
+export function untilEnd(untilTime, now) {
+  if (!isValidClockTime(untilTime)) return 0;
+  const [hours, minutes] = untilTime.split(":").map(Number);
+  const date = new Date(now);
+  date.setHours(hours, minutes, 0, 0);
+  if (date.getTime() <= now) date.setDate(date.getDate() + 1);
+  return date.getTime();
+}
+
+// Noch nie gestartet (oder zurückgesetzt): zeigt live die Zeit bis zur gewählten Uhrzeit.
+export function isUntilFresh(clock) {
+  return clock.kind === "timer" && clock.mode === "until" && !clock.running && !clock.expiryId;
+}
+
+function shiftClockTime(untilTime, deltaMinutes) {
+  if (!isValidClockTime(untilTime)) return untilTime;
+  const [hours, minutes] = untilTime.split(":").map(Number);
+  const total = (((hours * 60 + minutes + Math.round(deltaMinutes)) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
 /* ---------- Werte & Status ---------- */
 
 export function stopwatchMs(clock, now) {
@@ -185,7 +231,9 @@ export function stopwatchMs(clock, now) {
 }
 
 export function timerMs(clock, now) {
-  return clock.running ? clock.endsAt - now : clock.remainingMs;
+  if (clock.running) return clock.endsAt - now;
+  if (isUntilFresh(clock)) return clock.untilTime ? untilEnd(clock.untilTime, now) - now : 0;
+  return clock.remainingMs;
 }
 
 export function isExpired(clock, now) {
@@ -213,7 +261,9 @@ export function stopwatchStatus(clock, now) {
 
 export function timerStatus(clock, now) {
   const value = timerMs(clock, now);
-  if (clock.running) return value <= 0 ? "Überzeit" : "Läuft";
+  const until = clock.mode === "until" && clock.untilTime ? ` · bis ${clock.untilTime}` : "";
+  if (clock.running) return value <= 0 ? "Überzeit" : `Läuft${until}`;
+  if (isUntilFresh(clock)) return clock.untilTime ? `Bereit${until}` : "Uhrzeit wählen";
   if (clock.groupPaused) return "Gemeinsam pausiert";
   if (value < 0) return "Überzeit pausiert";
   if (clock.durationMs <= 0 && value <= 0) return "Zeit einstellen";
@@ -229,6 +279,7 @@ export function isActive(clock, now) {
   if (clock.deleted) return false;
   if (clock.running) return true;
   if (clock.kind === "stopwatch") return clock.elapsedMs > 0;
+  if (isUntilFresh(clock)) return false;
   return clock.remainingMs !== clock.durationMs;
 }
 
@@ -247,6 +298,18 @@ export function start(clock, now) {
   if (clock.kind === "stopwatch") {
     clock.startedAt = now;
     clock.running = true;
+    return true;
+  }
+  if (clock.mode === "until" && clock.remainingMs > 0) {
+    // Läuft immer bis zur gewählten Uhrzeit – auch nach einer Pause.
+    const endsAt = untilEnd(clock.untilTime, now);
+    if (!endsAt) return false;
+    if (!clock.expiryId) clock.durationMs = clamp(endsAt - now, 0, 100 * HOUR);
+    clock.endsAt = endsAt;
+    clock.remainingMs = endsAt - now;
+    clock.running = true;
+    clock.expiryId = uid();
+    clock.alarmStoppedId = "";
     return true;
   }
   if (clock.remainingMs > 0) {
@@ -302,6 +365,12 @@ export function reset(clock) {
 
 export function adjust(clock, deltaMs, now) {
   if (clock.kind !== "timer") return false;
+  if (clock.mode === "until") {
+    // Verschiebt die Zieluhrzeit; ein laufender Timer passt sein Ende gleich mit an.
+    clock.untilTime = shiftClockTime(clock.untilTime, deltaMs / MINUTE);
+    clock.groupPaused = false;
+    if (!clock.running) return true;
+  }
   const before = timerMs(clock, now);
   const after = before + deltaMs;
   clock.durationMs = clamp(clock.durationMs + deltaMs, 0, 100 * HOUR);
@@ -331,6 +400,36 @@ export function setDuration(clock, durationMs) {
   clock.expiryId = "";
   clock.alarmStoppedId = "";
   clock.groupPaused = false;
+  return true;
+}
+
+export function setMode(clock, mode) {
+  if (clock.kind !== "timer" || clock.running) return false;
+  const next = mode === "until" ? "until" : "duration";
+  if (clock.mode === next) return false;
+  clock.mode = next;
+  if (next === "duration" && (clock.durationMs <= 0 || clock.durationMs > 24 * HOUR)) clock.durationMs = 25 * MINUTE;
+  reset(clock);
+  return true;
+}
+
+export function setUntil(clock, untilTime, now) {
+  if (clock.kind !== "timer" || !isValidClockTime(untilTime)) return false;
+  if (clock.untilTime === untilTime && clock.mode === "until") return false;
+  clock.mode = "until";
+  clock.untilTime = untilTime;
+  clock.groupPaused = false;
+  if (clock.running) {
+    const wasOver = clock.endsAt <= now;
+    clock.endsAt = untilEnd(untilTime, now);
+    clock.durationMs = clamp(clock.endsAt - now, 0, 100 * HOUR);
+    if (wasOver) {
+      clock.expiryId = uid();
+      clock.alarmStoppedId = "";
+    }
+  } else {
+    reset(clock);
+  }
   return true;
 }
 
@@ -396,11 +495,57 @@ export function nextLabel(clocks, kind) {
   return `${prefix} ${number}`;
 }
 
-export function masterMode(clocks) {
-  const list = visibleClocks(clocks);
+// Stoppuhr und Timer bilden Paare („Gruppen“). Uhren ohne Gruppe aus älteren Versionen werden
+// nur für die Anzeige gepaart (n-te Stoppuhr mit n-tem Timer) – dafür wird nichts gespeichert.
+export function groupsOf(clocks) {
+  const visible = visibleClocks(clocks);
+  const groups = new Map();
+  const autoIndex = { stopwatch: 0, timer: 0 };
+  for (const clock of visible) {
+    const key = clock.group || `auto-${autoIndex[clock.kind]++}`;
+    if (!groups.has(key)) groups.set(key, { id: key, stopwatches: [], timers: [], order: clock.order });
+    const group = groups.get(key);
+    (clock.kind === "timer" ? group.timers : group.stopwatches).push(clock);
+    group.order = Math.min(group.order, clock.order);
+  }
+  return [...groups.values()]
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+    .map((group, index) => ({ ...group, label: `Gruppe ${index + 1}`, clocks: [...group.stopwatches, ...group.timers] }));
+}
+
+export function masterMode(clocks, ids = null) {
+  const wanted = ids ? new Set(ids) : null;
+  const list = visibleClocks(clocks).filter(clock => !wanted || wanted.has(clock.id));
   if (list.some(clock => clock.groupPaused)) return "resume";
   if (list.some(clock => clock.running)) return "pause";
   return "start";
+}
+
+/* ---------- Lernzeit für Notion ---------- */
+
+// Deine Rundungsregel: 0–44 Sekunden abrunden, 45–59 Sekunden aufrunden.
+export function roundMinutes(ms) {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  return Math.floor(seconds / 60) + (seconds % 60 >= 45 ? 1 : 0);
+}
+
+export function formatHM(minutes) {
+  const total = Math.max(0, Math.round(minutes));
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+// Lerntag: Bis 4 Uhr morgens zählt die Zeit noch zum Vortag.
+export const STUDY_DAY_CUTOFF_HOUR = 4;
+
+export function studyDate(ms) {
+  const date = new Date(ms);
+  if (date.getHours() < STUDY_DAY_CUTOFF_HOUR) date.setDate(date.getDate() - 1);
+  return localDate(date.getTime());
+}
+
+export function localDate(ms) {
+  const date = new Date(ms);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 /* ---------- Formatierung ---------- */

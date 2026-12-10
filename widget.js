@@ -1,19 +1,22 @@
 // Notion-Widget: volle Bedienung, lokaler Speicher, Synchronisierung mit der Windows-App.
 
-import * as C from "./core.js?v=10.0";
-import { FIREBASE_DATABASE_URL } from "./config.js?v=10.0";
-import { createController, resolveRoom, setRoom } from "./app.js?v=10.0";
-import { startSync } from "./sync.js?v=10.0";
-import { SoundEngine } from "./sounds.js?v=10.0";
-import { mountClocks } from "./ui.js?v=10.0";
-import { createRuntime } from "./runtime.js?v=10.0";
-import { $, setChip, serverState, peerState, wireCopyButtons, embedUrl, companionUrl } from "./shared-ui.js?v=10.0";
+import * as C from "./core.js?v=11.1";
+import * as CONFIG from "./config.js?v=11.1";
+import { createController, resolveRoom, setRoom } from "./app.js?v=11.1";
+import { startSync } from "./sync.js?v=11.1";
+import { SoundEngine } from "./sounds.js?v=11.1";
+import { mountClocks } from "./ui.js?v=11.1";
+import { createRuntime } from "./runtime.js?v=11.1";
+import { createNotionClient } from "./notion.js?v=11.1";
+import { $, setChip, serverState, peerState, wireCopyButtons, embedUrl, companionUrl } from "./shared-ui.js?v=11.1";
 
+const FIREBASE_DATABASE_URL = CONFIG.FIREBASE_DATABASE_URL || "";
 const databaseURL = C.isValidDatabaseUrl(FIREBASE_DATABASE_URL) ? FIREBASE_DATABASE_URL.trim().replace(/\/$/, "") : "";
 const { room, source } = resolveRoom("notion");
 const controller = createController({ role: "notion", room, databaseURL, startSync });
 const sounds = new SoundEngine();
-const view = mountClocks($("clocks"), controller, sounds);
+const notion = createNotionClient({ workerUrl: CONFIG.NOTION_WORKER_URL, room });
+const view = mountClocks($("clocks"), controller, sounds, { notion });
 
 controller.start();
 
@@ -36,6 +39,12 @@ panel.addEventListener("toggle", () => {
 });
 
 $("openCompanion").href = companionUrl(room);
+// Weisser Balken oben: „microsoft-edge:“ öffnet die Adresse immer in Edge, egal welcher Browser Standard ist.
+$("openBar").href = `microsoft-edge:${companionUrl(room)}`;
+$("openBar").addEventListener("click", () => {
+  // Ohne Windows/Edge (z.B. iPhone) passiert bei „microsoft-edge:“ nichts – dann normal öffnen.
+  if (!/Windows/i.test(navigator.userAgent)) $("openBar").href = companionUrl(room);
+});
 $("embedLink").value = embedUrl(room);
 $("roomCode").value = room;
 $("embedHint").textContent = source === "url"

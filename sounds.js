@@ -2,7 +2,11 @@
 // Klangdesign aus v9 übernommen. Alarme werden im Voraus auf der Audio-Zeitachse geplant,
 // damit sie auch in einem minimierten Fenster gleichmässig weiterklingen.
 
-const ALARM_REPEAT = { egg: 1.8, bell: 3.0, digital: 1.7, classic: 1.7, stopwatch: 2.1, chime: 3.6 };
+const ALARM_REPEAT = { egg: 1.8, bell: 3.0, digital: 1.7, classic: 1.7, stopwatch: 2.1, chime: 3.6, marimba: 3.4, kalimba: 3.2, gong: 7.5, breath: 9 };
+// Reizarme Alarme beginnen bei 15 % der Lautstärke und erreichen sie nach 25 Sekunden.
+const GENTLE = new Set(["marimba", "kalimba", "gong", "breath"]);
+const GENTLE_START = 0.15;
+const GENTLE_RAMP = 25;
 const SCHEDULE_AHEAD = 20; // Sekunden
 
 function noiseBuffer(ctx, colour = "white", seconds = 5) {
@@ -50,11 +54,55 @@ function alarmCycle(ctx, output, type, at) {
     for (let index = 0; index < 8; index += 1) tone(ctx, output, index % 2 ? 980 : 720, at + index * 0.11, 0.095, 0.52, "square");
   } else if (type === "stopwatch") {
     [0, 0.16, 0.32].forEach(offset => tone(ctx, output, 1250, at + offset, 0.10, 0.64, "sine"));
+  } else if (type === "marimba") {
+    // Weiche, tiefe Holztöne ohne scharfen Anschlag.
+    [[392.0, 0], [493.88, 0.34], [587.33, 0.68]].forEach(([frequency, offset]) => {
+      softTone(ctx, output, frequency, at + offset, 0.9, 0.42, 0.02);
+      softTone(ctx, output, frequency * 4, at + offset, 0.25, 0.04, 0.01);
+    });
+  } else if (type === "kalimba") {
+    [[523.25, 0], [659.25, 0.45], [783.99, 0.9], [659.25, 1.35]].forEach(([frequency, offset]) => {
+      softTone(ctx, output, frequency, at + offset, 1.3, 0.30, 0.012);
+      softTone(ctx, output, frequency * 2.76, at + offset, 0.35, 0.03, 0.006);
+    });
+  } else if (type === "gong") {
+    // Tiefer, langer Ton mit langsamem Ausklingen.
+    [[110, 0.42], [221.5, 0.16], [333.9, 0.07], [448, 0.03]].forEach(([frequency, volume]) => {
+      softTone(ctx, output, frequency, at, 6.5, volume, 0.06);
+    });
+  } else if (type === "breath") {
+    // Schwillt 4 Sekunden an und 4 Sekunden ab, ohne Anschlag.
+    [[220, 0.36], [330, 0.13], [440, 0.05]].forEach(([frequency, volume]) => {
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.linearRampToValueAtTime(volume, at + 4);
+      gain.gain.linearRampToValueAtTime(0.0001, at + 8);
+      oscillator.connect(gain).connect(output);
+      oscillator.start(at);
+      oscillator.stop(at + 8.1);
+    });
   } else {
     [523.25, 659.25, 783.99].forEach((frequency, index) => {
       tone(ctx, output, frequency, at + index * 0.22, 1.45, [0.50, 0.40, 0.32][index], "sine");
     });
   }
+}
+
+// Sinuston mit weichem Einsatz (attack) und natürlichem Ausklingen.
+function softTone(ctx, destination, frequency, start, duration, volume, attack) {
+  const oscillator = ctx.createOscillator();
+  const gain = ctx.createGain();
+  oscillator.type = "sine";
+  oscillator.frequency.setValueAtTime(frequency, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.linearRampToValueAtTime(Math.max(0.0002, volume), start + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  oscillator.connect(gain).connect(destination);
+  oscillator.start(start);
+  oscillator.stop(start + duration + 0.05);
 }
 
 export class SoundEngine {
@@ -151,13 +199,23 @@ export class SoundEngine {
       if (!alarm) {
         const output = ctx.createGain();
         output.gain.value = wanted.volume;
+        if (GENTLE.has(wanted.type)) {
+          output.gain.setValueAtTime(wanted.volume * GENTLE_START, ctx.currentTime);
+          output.gain.linearRampToValueAtTime(wanted.volume, ctx.currentTime + GENTLE_RAMP);
+        }
         output.connect(ctx.destination);
-        alarm = { type: wanted.type, volume: wanted.volume, output, nextAt: ctx.currentTime + 0.05 };
+        alarm = { type: wanted.type, volume: wanted.volume, output, nextAt: ctx.currentTime + 0.05, startedAt: ctx.currentTime };
         this.alarms.set(id, alarm);
       }
       if (Math.abs(alarm.volume - wanted.volume) > 0.001) {
         alarm.volume = wanted.volume;
-        alarm.output.gain.setTargetAtTime(wanted.volume, ctx.currentTime, 0.05);
+        const ramping = GENTLE.has(alarm.type) && ctx.currentTime < alarm.startedAt + GENTLE_RAMP;
+        if (ramping) {
+          alarm.output.gain.cancelScheduledValues(ctx.currentTime);
+          alarm.output.gain.linearRampToValueAtTime(wanted.volume, alarm.startedAt + GENTLE_RAMP);
+        } else {
+          alarm.output.gain.setTargetAtTime(wanted.volume, ctx.currentTime, 0.05);
+        }
       }
       const until = ctx.currentTime + Math.max(0, (wanted.untilMs - nowMs) / 1000);
       const horizon = Math.min(ctx.currentTime + SCHEDULE_AHEAD, until);
@@ -263,12 +321,12 @@ function addDrone(engine, frequencies, lowpass = 1200) {
   lfo.start();
 }
 
-function addNoise(engine, colour, filterType, frequency, gainAmount) {
+function addNoise(engine, colour, filterType, frequency, gainAmount, seconds = 5) {
   const { ctx } = engine;
   const source = registerStop(engine, ctx.createBufferSource());
   const filter = ctx.createBiquadFilter();
   const gain = ctx.createGain();
-  source.buffer = noiseBuffer(ctx, colour);
+  source.buffer = noiseBuffer(ctx, colour, seconds);
   source.loop = true;
   filter.type = filterType;
   filter.frequency.value = frequency;
@@ -336,6 +394,14 @@ function buildAmbient(engine, type) {
     lfoGain2.gain.value = 0.045;
     lfo2.connect(lfoGain2).connect(foam.gain.gain);
     lfo2.start();
+  } else if (type === "brown") {
+    // Reizarm: nur tiefes, gleichmässiges Rauschen – keine Töne, keine Ereignisse.
+    const brown = addNoise(engine, "brown", "lowpass", 520, 0.42, 12);
+    brown.filter.Q.value = 0.3;
+  } else if (type === "fan") {
+    addNoise(engine, "brown", "lowpass", 1100, 0.26, 12);
+    const air = addNoise(engine, "white", "bandpass", 900, 0.035, 12);
+    air.filter.Q.value = 0.4;
   } else if (type === "deep") {
     addDrone(engine, [
       { hz: 73.42, gain: 0.34 },

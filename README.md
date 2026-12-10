@@ -1,15 +1,27 @@
-# Lern-Timer v10
+# Lern-Timer v11.1
 
 Stoppuhren und Timer für Notion, mit einer Windows-App für Benachrichtigungen, Alarmton und ein Mini-Fenster, das immer im Vordergrund bleibt.
 
-## Was v10 kann
+## Neu in v11
 
-- **Beliebig viele Stoppuhren und Timer.** Mit ＋ neben „Stoppuhren“ oder „Timer“ fügst du eine neue Uhr hinzu, sie erscheint unten. Standard sind 1 Stoppuhr und 1 Timer. Jede Karte lässt sich einklappen und zeigt dann die Zeit in der Kopfzeile.
+- **Gruppen:** Stoppuhr und Timer gehören jetzt als Paar zusammen (Gruppe 1 = Stoppuhr 1 + Timer 1 usw.). Jede Gruppe hat eine eigene Box mit „Gruppe starten/pausieren/fortsetzen“ und „Gruppe zurücksetzen“. „Alle starten“ und „Alle zurücksetzen“ gibt es weiterhin für alles. Neue Gruppen fügst du unten mit „＋ Neue Gruppe“ hinzu.
+- **„⤴ In Datenbank“** in jeder Gruppe: trägt die Zeit der Stoppuhr in den Study Tracker in Notion ein (Spalte „Zeit“ von heute, wird zur bisherigen Zeit dazugezählt). Gerundet wird nach deiner Regel: 0–44 Sekunden ab, 45–59 Sekunden auf. Bis 4 Uhr morgens zählt die Zeit noch zum Vortag. Erst wenn Notion den Eintrag bestätigt, werden Stoppuhr und Timer zurückgesetzt – bei einem Fehler geht keine Zeit verloren.
+- **Study Tracker in der Windows-App:** heute und diese Woche gelernte Zeit, „Session“ ändern, Minuten von Hand nachtragen – ohne Notion zu öffnen.
+- **Timer „Bis Uhrzeit“:** Im Timer zwischen „Dauer“ und „Bis Uhrzeit“ wählen. Der Timer läuft dann bis zur gewählten Uhrzeit (liegt sie heute schon zurück: bis morgen). Die +/− Knöpfe verschieben die Uhrzeit.
+- **±5 Sekunden:** kleiner, etwas hellerer Knopf ganz links in den +/− Reihen des Timers.
+- **Benachrichtigung:** „Alarm stoppen“ und „Stoppen und Notion öffnen“ statt „Noch 5 Min.“.
+- **Weisser Balken oben im Notion-Widget:** öffnet die Windows-App direkt in Microsoft Edge, auch wenn Firefox dein Standardbrowser ist.
+- **Mini-Fenster kleiner und schlanker:** dünnere Schrift, die mit dem Fenster mitwächst. Drei Knöpfe in der Windows-App: „⧉ Beide“, „⧉ Stoppuhr“, „⧉ Timer“. Fährst du mit der Maus über das Mini-Fenster, kannst du dort ebenfalls umschalten.
+- **Reizarme Klänge:** Alarme „Sanfte Marimba“, „Kalimba“, „Tiefer Gong“ und „Atemton“ – sie beginnen leise und werden über 25 Sekunden lauter. Für Stoppuhren „Braunes Rauschen“ und „Ventilator“ – gleichmässig, ohne einzelne Töne.
+
+## Was v10 schon konnte
+
+- **Beliebig viele Stoppuhren und Timer.** Jede Karte lässt sich einklappen und zeigt dann die Zeit in der Kopfzeile.
 - **Überzeit:** Ein abgelaufener Timer zählt rot ins Minus weiter (z.B. −00:03:12).
 - **Nichts geht verloren:** Uhren laufen über absolute Zeitstempel. Neuladen von Notion, ein Absturz oder ein Neustart unterbrechen sie nicht. Jede Änderung wird sofort an drei Orten gespeichert: im Notion-Widget, in der Windows-App und in Firebase.
 - **Beide Seiten bedienen alles:** Notion und Windows-App haben dieselbe Oberfläche. Änderungen erscheinen in Echtzeit auf der anderen Seite.
 - **Echter Verbindungsstatus:** „geöffnet“ heisst wirklich geöffnet. Schliesst du die Windows-App, zeigt Notion das nach wenigen Sekunden an (bei einem Absturz spätestens nach etwa einer Minute).
-- **Windows-Benachrichtigung** beim Ablauf, bleibt sichtbar, bis du sie wegklickst, mit den Knöpfen „Alarm stoppen“ und „Noch 5 Min.“.
+- **Windows-Benachrichtigung** beim Ablauf, bleibt sichtbar, bis du sie wegklickst.
 - **Mini-Fenster (Bild-in-Bild)** in der Windows-App: zeigt die laufenden Uhren gross, mit Fortschrittsbalken, und bleibt über allen anderen Fenstern.
 - **Alarm stoppen auf einer Seite stoppt ihn überall.** In Notion klingelt der Alarm standardmässig nur, wenn die Windows-App geschlossen ist, damit es nicht doppelt läutet.
 - **Rückgängig** nach Löschen und Zurücksetzen (9 Sekunden lang).
@@ -66,6 +78,25 @@ Hattest du die alte Begleit-App aus dem Repository `notion-timer-widget` install
 
 In der Windows-App oben auf **⧉ Mini-Fenster** klicken. Das kleine Fenster zeigt die laufenden Uhren (der nächste ablaufende Timer gross oben) und bleibt über allen Fenstern, auch wenn die App minimiert ist. Grösse und Position kannst du mit der Maus ändern. Aus einem Notion-Embed heraus erlauben Browser kein solches Fenster, deshalb gibt es das Mini-Fenster nur in der Windows-App.
 
+### 6. Notion-Anbindung (für „In Datenbank“ und den Study Tracker, einmalig ca. 10 Minuten, kostenlos)
+
+Der Browser darf aus Sicherheitsgründen nicht direkt mit Notion sprechen. Dafür gibt es einen kleinen Cloudflare Worker – wie bei deinen Notion-Erinnerungen.
+
+1. **Notion-Schlüssel:** <https://www.notion.so/profile/integrations> → **Neue Integration** → Name `Lern-Timer`, Typ „Intern“ → speichern → **Internal Integration Secret** kopieren. (Du kannst auch die Integration deiner Notion-Erinnerungen weiterverwenden.)
+2. **Zugriff geben:** In Notion die Seite **Study** öffnen → oben rechts **•••** → **Verbindungen** → die Integration hinzufügen. Damit darf sie den Study Tracker lesen und schreiben.
+3. **Worker anlegen:** <https://dash.cloudflare.com> → **Workers & Pages** → **Erstellen** → **Worker** → Name `lern-timer-notion` → **Deploy** → **Code bearbeiten** → den ganzen Inhalt von `worker/lern-timer-notion.js` hineinkopieren → **Deploy**.
+4. **Geheimnisse eintragen:** Im Worker → **Settings** → **Variables and Secrets** → **Add**:
+   - `NOTION_TOKEN` (Typ Secret) = der Schlüssel aus Schritt 1
+   - `ROOM_CODE` (Typ Secret) = dein Verbindungscode (Windows-App → „Verbindung“ → Kopieren)
+5. **Adresse eintragen:** Die Worker-Adresse (z.B. `https://lern-timer-notion.video5freakr.workers.dev`) auf GitHub in `config.js` bei `NOTION_WORKER_URL` zwischen die Anführungszeichen setzen → **Commit changes**.
+6. Testen: Windows-App → **Study Tracker (Notion)** aufklappen. Steht dort deine heutige Zeit, funktioniert alles.
+
+Ändert sich einmal dein Verbindungscode, musst du `ROOM_CODE` im Worker ebenfalls ändern.
+
+### 7. Windows-App direkt in Edge öffnen
+
+Der weisse Balken oben im Notion-Widget öffnet die App über `microsoft-edge:` immer in Edge. Damit sie im App-Fenster statt in einem Edge-Tab aufgeht: in Edge `edge://apps` → Lern-Timer → **Links öffnen in der App** (falls angeboten) einschalten. Fragt Windows beim ersten Klick nach, „Microsoft Edge öffnen“ erlauben.
+
 ## Wichtig zu wissen
 
 - Die Windows-App muss **geöffnet** sein (minimiert reicht), damit sie Benachrichtigungen zeigen kann.
@@ -74,7 +105,7 @@ In der Windows-App oben auf **⧉ Mini-Fenster** klicken. Das kleine Fenster zei
 
 ## Künftige Updates
 
-Bei jeder neuen Version die Dateien wieder hochladen. Die Versionsnummer steckt in den Dateiverweisen (`?v=10.0`), damit Browser nicht mit alten Dateien weiterarbeiten. Die Notion-URL musst du nicht mehr ändern. `config.js` beim Hochladen nicht überschreiben (oder danach die Adresse wieder eintragen).
+Bei jeder neuen Version die Dateien wieder hochladen. Die Versionsnummer steckt in den Dateiverweisen (`?v=11.1`), damit Browser nicht mit alten Dateien weiterarbeiten. Die Notion-URL musst du nicht mehr ändern. `config.js` beim Hochladen nicht überschreiben (oder danach die Adressen wieder eintragen). **Ausnahme v11:** `config.js` hat neue Zeilen für Notion. Lade sie einmal mit hoch – die Firebase-Adresse ist darin schon eingetragen.
 
 ## Statusanzeigen
 
@@ -100,6 +131,8 @@ Bei jeder neuen Version die Dateien wieder hochladen. Die Versionsnummer steckt 
 | `runtime.js` | Ablauf-Überwachung und Klänge |
 | `sounds.js` | Alle Klänge |
 | `pip.js` | Mini-Fenster |
+| `notion.js` | Verbindung zum Notion-Worker |
+| `worker/lern-timer-notion.js` | Cloudflare Worker (wird in Cloudflare eingefügt, nicht auf GitHub gebraucht) |
 | `sw.js`, `manifest.webmanifest`, Icons | Installierbare App, Offline-Start, Benachrichtigungs-Knöpfe |
 | `config.js` | Deine Firebase-Adresse |
 | `firebase-rules.json` | Sicherheitsregeln für Firebase |

@@ -2,7 +2,7 @@
 // Jede Änderung wird sofort lokal gespeichert (übersteht Neuladen und Abstürze)
 // und anschliessend an Firebase geschickt. Beim Verbinden gewinnt pro Uhr die neuere Änderung.
 
-import * as C from "./core.js?v=10.0";
+import * as C from "./core.js?v=11.1";
 
 const KEY_PREFIX = "lernTimer.v10";
 const LEGACY = {
@@ -301,6 +301,8 @@ export function createController({ role, room, databaseURL, startSync }) {
     adjust(id, minutes) { return change(id, (clock, t) => C.adjust(clock, Number(minutes) * C.MINUTE, t)); },
     setDuration(id, ms) { return change(id, clock => C.setDuration(clock, ms)); },
     stopAlarm(id) { return change(id, clock => C.stopAlarm(clock)); },
+    setMode(id, mode) { return change(id, clock => C.setMode(clock, mode)); },
+    setUntil(id, time) { return change(id, (clock, t) => C.setUntil(clock, time, t)); },
 
     rename(id, label) {
       const clean = String(label || "").replace(/\s+/g, " ").trim().slice(0, 40);
@@ -324,6 +326,41 @@ export function createController({ role, room, databaseURL, startSync }) {
         clock.alarm = { ...clock.alarm, ...patch };
         clock.alarm.volume = C.clamp(clock.alarm.volume, 0, 0.4);
       }, options);
+    },
+
+    // Neue Gruppe: je eine Stoppuhr und ein Timer, die zusammengehören.
+    addGroup() {
+      const t = now();
+      const group = C.uid();
+      const groupNumber = C.groupsOf(clocks).length + 1;
+      const free = (kind, prefix) => {
+        const used = new Set(C.visibleClocks(clocks, kind).map(clock => clock.label));
+        return used.has(`${prefix} ${groupNumber}`) ? C.nextLabel(clocks, kind) : `${prefix} ${groupNumber}`;
+      };
+      const stopwatch = C.createStopwatch({ label: free("stopwatch", "Stoppuhr"), order: t, now: t, soundEnabled: false, group });
+      const timer = C.createTimer({ label: free("timer", "Timer"), order: t + 1, now: t, group });
+      for (const clock of [stopwatch, timer]) {
+        C.touch(clock, t, role);
+        clocks[clock.id] = clock;
+        ui.open[clock.id] = true;
+      }
+      api.saveUi();
+      save();
+      push(stopwatch);
+      push(timer);
+      emit("local");
+      return group;
+    },
+
+    canDeleteGroup() {
+      return C.groupsOf(clocks).length > 1;
+    },
+
+    removeMany(ids) {
+      return changeMany(ids, clock => {
+        if (clock.deleted) return false;
+        clock.deleted = true;
+      });
     },
 
     add(kind) {
@@ -365,9 +402,11 @@ export function createController({ role, room, databaseURL, startSync }) {
       });
     },
 
-    master() {
-      const mode = C.masterMode(clocks);
-      const visible = C.visibleClocks(clocks);
+    // Ohne ids: alle Uhren („Alle starten“). Mit ids: nur diese Gruppe.
+    master(ids = null) {
+      const wanted = ids ? new Set(ids) : null;
+      const mode = C.masterMode(clocks, ids);
+      const visible = C.visibleClocks(clocks).filter(clock => !wanted || wanted.has(clock.id));
       if (mode === "resume") {
         return changeMany(visible.filter(clock => clock.groupPaused).map(clock => clock.id), (clock, t) => {
           clock.groupPaused = false;
@@ -389,6 +428,10 @@ export function createController({ role, room, databaseURL, startSync }) {
 
     resetAll() {
       return changeMany(C.visibleClocks(clocks).map(clock => clock.id), clock => C.reset(clock));
+    },
+
+    resetMany(ids) {
+      return changeMany(ids, clock => C.reset(clock));
     },
 
     saveDevice() { writeJson(deviceKey, device); emit("device"); },

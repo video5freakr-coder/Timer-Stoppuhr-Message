@@ -1,7 +1,7 @@
 // Service Worker der Windows-App: Offline-Start, Benachrichtigungs-Klicks.
 // Speichert nur die eigenen App-Dateien und die Firebase-Bibliothek – nichts anderes.
 
-const VERSION = "10.0";
+const VERSION = "11.1";
 const CACHE = `lern-timer-${VERSION}`;
 const APP_FILES = [
   "./companion.html",
@@ -10,7 +10,7 @@ const APP_FILES = [
   "./icon-192.png",
   "./icon-512.png",
   ...["styles.css", "core.js", "app.js", "sync.js", "sounds.js", "ui.js", "runtime.js", "pip.js",
-    "shared-ui.js", "widget.js", "companion.js", "config.js"].map(file => `./${file}?v=${VERSION}`)
+    "shared-ui.js", "widget.js", "companion.js", "config.js", "notion.js"].map(file => `./${file}?v=${VERSION}`)
 ];
 const FIREBASE_CDN = "https://www.gstatic.com/firebasejs/";
 
@@ -79,8 +79,11 @@ self.addEventListener("notificationclick", event => {
     const message = { type: "notification", action, clockId: data.clockId, expiryId: data.expiryId };
     const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const app = clients.find(client => new URL(client.url).pathname.endsWith("/companion.html")) || clients[0];
+    // „Stoppen und Notion öffnen“: Alarm stoppen (über die App) und deine Notion-Seite öffnen.
+    const notionUrl = action === "notion" && /^https:\/\//.test(String(data.notionUrl || "")) ? data.notionUrl : "";
     if (app) {
       app.postMessage(message);
+      if (notionUrl) return self.clients.openWindow(notionUrl);
       if (action === "open" && "focus" in app) return app.focus();
       return undefined;
     }
@@ -90,6 +93,7 @@ self.addEventListener("notificationclick", event => {
       url.searchParams.set("clock", data.clockId);
       url.searchParams.set("expiry", data.expiryId || "");
     }
+    // Pro Klick darf nur ein Fenster geöffnet werden: Ohne offene App hat das Stoppen Vorrang.
     return self.clients.openWindow(url.href);
   })());
 });

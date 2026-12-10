@@ -1,16 +1,19 @@
 // Windows-App (installierbare Edge-App): volle Bedienung, Windows-Benachrichtigungen,
 // Alarmton und Mini-Fenster, das über allen Fenstern bleibt.
 
-import * as C from "./core.js?v=10.0";
-import { FIREBASE_DATABASE_URL } from "./config.js?v=10.0";
-import { createController, resolveRoom, setRoom } from "./app.js?v=10.0";
-import { startSync } from "./sync.js?v=10.0";
-import { SoundEngine } from "./sounds.js?v=10.0";
-import { mountClocks } from "./ui.js?v=10.0";
-import { createRuntime } from "./runtime.js?v=10.0";
-import { pipSupported, openPip } from "./pip.js?v=10.0";
-import { $, setChip, serverState, peerState, wireCopyButtons, embedUrl } from "./shared-ui.js?v=10.0";
+import * as C from "./core.js?v=11.1";
+import * as CONFIG from "./config.js?v=11.1";
+import { createController, resolveRoom, setRoom } from "./app.js?v=11.1";
+import { startSync } from "./sync.js?v=11.1";
+import { SoundEngine } from "./sounds.js?v=11.1";
+import { mountClocks } from "./ui.js?v=11.1";
+import { createRuntime } from "./runtime.js?v=11.1";
+import { pipSupported, openPip } from "./pip.js?v=11.1";
+import { createNotionClient } from "./notion.js?v=11.1";
+import { $, setChip, serverState, peerState, wireCopyButtons, embedUrl } from "./shared-ui.js?v=11.1";
 
+const FIREBASE_DATABASE_URL = CONFIG.FIREBASE_DATABASE_URL || "";
+const NOTION_PAGE_URL = CONFIG.NOTION_PAGE_URL || "https://www.notion.so/";
 const databaseURL = C.isValidDatabaseUrl(FIREBASE_DATABASE_URL) ? FIREBASE_DATABASE_URL.trim().replace(/\/$/, "") : "";
 const params = new URLSearchParams(location.search);
 const pendingAction = params.get("notify")
@@ -59,7 +62,16 @@ function start(currentRoom) {
   sounds.unlock(); // Installierte Apps dürfen in Edge meist ohne Klick Töne abspielen.
   document.addEventListener("pointerdown", () => sounds.unlock(), { passive: true });
   document.addEventListener("keydown", () => sounds.unlock());
-  const view = mountClocks($("clocks"), controller, sounds);
+  const notionClient = createNotionClient({ workerUrl: CONFIG.NOTION_WORKER_URL, room: currentRoom });
+  const notion = {
+    enabled: notionClient.enabled,
+    async add(minutes) {
+      const result = await notionClient.add(minutes);
+      refreshStudy();
+      return result;
+    }
+  };
+  const view = mountClocks($("clocks"), controller, sounds, { notion });
   const shownNotifications = new Map();
 
   controller.start();
@@ -86,17 +98,17 @@ function start(currentRoom) {
     const tag = `timer-${clock.expiryId}`;
     const title = `${clock.label} ist abgelaufen`;
     const options = {
-      body: `${C.formatDuration(clock.durationMs)} eingestellt · die Überzeit läuft weiter.`,
+      body: `${clock.mode === "until" && clock.untilTime ? `Bis ${clock.untilTime} eingestellt` : `${C.formatDuration(clock.durationMs)} eingestellt`} · die Überzeit läuft weiter.`,
       tag,
       icon: "icon-192.png",
       badge: "icon-192.png",
       requireInteraction: true,
       renotify: true,
       timestamp: clock.endsAt,
-      data: { clockId: clock.id, expiryId: clock.expiryId },
+      data: { clockId: clock.id, expiryId: clock.expiryId, notionUrl: NOTION_PAGE_URL },
       actions: [
         { action: "stop", title: "Alarm stoppen" },
-        { action: "snooze", title: "Noch 5 Min." }
+        { action: "notion", title: "Stoppen und Notion öffnen" }
       ]
     };
     shownNotifications.set(tag, { clockId: clock.id, expiryId: clock.expiryId });
@@ -135,7 +147,8 @@ function start(currentRoom) {
     if (data?.type !== "notification") return;
     const clock = controller.clocks[data.clockId];
     if (!clock || (data.expiryId && clock.expiryId !== data.expiryId)) return;
-    if (data.action === "stop") controller.stopAlarm(clock.id);
+    // „Notion öffnen“ stoppt den Alarm ebenfalls; die Seite öffnet der Service Worker.
+    if (data.action === "stop" || data.action === "notion") controller.stopAlarm(clock.id);
     if (data.action === "snooze") {
       const remaining = C.timerMs(clock, controller.now());
       controller.adjust(clock.id, (5 * C.MINUTE - remaining) / C.MINUTE);
@@ -205,15 +218,78 @@ function start(currentRoom) {
   /* Mini-Fenster */
 
   if (pipSupported()) {
-    $("pipButton").hidden = false;
-    $("pipButton").addEventListener("click", async () => {
+    $("pipButtons").hidden = false;
+    $("pipButtons").addEventListener("click", async event => {
+      const button = event.target.closest("[data-pip]");
+      if (!button) return;
       try {
-        await openPip(controller, sounds);
+        await openPip(controller, sounds, button.dataset.pip);
       } catch (error) {
         view.showToast(`Mini-Fenster nicht möglich: ${error.message}`);
       }
     });
   }
+
+  /* Study Tracker (Notion) */
+
+  const studyPanel = $("studyPanel");
+  studyPanel.open = controller.ui.panels.study === true;
+  studyPanel.addEventListener("toggle", () => {
+    controller.ui.panels.study = studyPanel.open;
+    controller.saveUi();
+    if (studyPanel.open) refreshStudy();
+  });
+  $("studyOpen").href = NOTION_PAGE_URL;
+  $("studySetup").hidden = notionClient.enabled();
+  ["studySession", "studySessionSave", "studyMinutes", "studyAdd", "studyRefresh"].forEach(id => { $(id).disabled = !notionClient.enabled(); });
+
+  let studyBusy = false;
+  async function refreshStudy() {
+    if (!notionClient.enabled()) {
+      setChip($("studyChip"), "nicht eingerichtet", "wait");
+      return;
+    }
+    try {
+      const data = await notionClient.today();
+      $("studyToday").textContent = data.zeit || "00:00";
+      $("studyWeek").textContent = C.formatHM(data.weekMinutes || 0);
+      if (document.activeElement !== $("studySession")) $("studySession").value = data.session || "";
+      setChip($("studyChip"), `heute ${data.zeit || "00:00"}`, "ok");
+      $("studyHint").textContent = data.found ? "" : "Für heute gibt es noch keine Zeile – sie wird beim ersten Eintrag angelegt.";
+    } catch (error) {
+      setChip($("studyChip"), "Fehler", "bad");
+      $("studyHint").textContent = `Notion: ${error.message}`;
+    }
+  }
+
+  async function studyAction(work, doneText) {
+    if (studyBusy) return;
+    studyBusy = true;
+    $("studyHint").textContent = "Speichere …";
+    try {
+      await work();
+      $("studyHint").textContent = doneText;
+      await refreshStudy();
+    } catch (error) {
+      $("studyHint").textContent = `Nicht gespeichert: ${error.message}`;
+    }
+    studyBusy = false;
+  }
+
+  $("studySessionSave").addEventListener("click", () => studyAction(
+    () => notionClient.setSession($("studySession").value), "Session gespeichert ✓"));
+  $("studyAdd").addEventListener("click", () => {
+    const minutes = Math.round(Number($("studyMinutes").value));
+    if (!(minutes >= 1 && minutes <= 1440)) {
+      $("studyHint").textContent = "Gib eine Minutenzahl zwischen 1 und 1440 ein.";
+      return;
+    }
+    studyAction(async () => { await notionClient.add(minutes); $("studyMinutes").value = ""; }, `+${C.formatHM(minutes)} eingetragen ✓`);
+  });
+  $("studyRefresh").addEventListener("click", refreshStudy);
+  $("studySession").addEventListener("keydown", event => { if (event.key === "Enter") $("studySessionSave").click(); });
+  refreshStudy();
+  setInterval(() => { if (studyPanel.open && !document.hidden) refreshStudy(); }, 120000);
 
   /* Verbindung */
 

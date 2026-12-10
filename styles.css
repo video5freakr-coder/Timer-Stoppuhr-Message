@@ -18,6 +18,7 @@
   --accent: #2383e2;
   --select-bg: #252525;
   --select-text: rgba(255, 255, 255, 0.86);
+  --pair: #1c1c1c;
 }
 
 * { box-sizing: border-box; }
@@ -115,6 +116,105 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
 }
 
 .list { display: flex; flex-direction: column; gap: 7px; }
+
+/* ---------- Gruppen (Stoppuhr + Timer als Paar) ---------- */
+
+.pairs { display: flex; flex-direction: column; gap: 10px; }
+
+.pair {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--pair);
+}
+
+.pair-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 0 4px;
+}
+
+.pair-name { margin-right: auto; font-size: 13px; font-weight: 700; color: var(--strong); }
+.pair-del { min-width: 25px; min-height: 25px; color: var(--muted); font-size: 15px; }
+.pair-log { white-space: nowrap; }
+
+.pair-row { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+
+.pair-row button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  font-size: 12px;
+}
+
+.add-group { padding: 8px 10px; font-size: 12px; }
+
+/* Weisser Balken oben im Notion-Widget: öffnet die Windows-App in Edge */
+.open-bar {
+  display: block;
+  padding: 7px 10px;
+  border-radius: 10px;
+  color: var(--button-text);
+  background: var(--button);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.open-bar:hover { background: #ffffff; }
+
+/* Timer: Dauer oder bis Uhrzeit */
+.mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+
+.mode-switch button {
+  padding: 5px 6px;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 11px;
+}
+
+.mode-switch button[aria-pressed="true"] { color: var(--strong); background: var(--soft-hover); }
+
+input[type="time"] {
+  width: 100%;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  outline: none;
+  background: transparent;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.until-field[hidden], .inputs[hidden] { display: none; }
+
+/* Study Tracker in der Windows-App */
+.study-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+
+.study-stat {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.study-stat b { display: block; color: var(--strong); font-size: 20px; font-variant-numeric: tabular-nums; }
+.study-stat span { color: var(--muted); font-size: 11px; }
 
 /* ---------- Karten ---------- */
 
@@ -234,8 +334,11 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
 
 .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .inputs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
-.adjust-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.adjust-row { display: grid; grid-template-columns: 0.62fr repeat(4, 1fr); gap: 5px; align-items: center; }
 .adjust-row button { padding: 7px 3px; font-size: 11px; }
+/* ±5 Sekunden: etwas heller und kleiner, ganz links */
+.adjust-row button.seconds { padding: 4px 2px; font-size: 10px; background: rgba(255, 255, 255, 0.12); }
+.adjust-row button.seconds:hover { background: rgba(255, 255, 255, 0.17); }
 .negative button { color: var(--muted); }
 
 .alarm-stop {
@@ -408,7 +511,9 @@ input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var
 }
 
 .app-header p { color: var(--muted); font-size: 11px; }
-.header-actions { display: flex; gap: 6px; }
+.header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.pip-buttons { display: inline-flex; gap: 4px; }
+.pip-buttons button { white-space: nowrap; }
 .status-bar { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0 2px; }
 
 [hidden] { display: none !important; }
