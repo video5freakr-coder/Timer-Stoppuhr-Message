@@ -2,7 +2,7 @@
 // Alle Zeiten sind absolute Zeitstempel in Millisekunden (Serverzeit-korrigiert).
 // Dadurch laufen Uhren nach einem Neuladen, Absturz oder Verbindungsabbruch korrekt weiter.
 
-export const VERSION = "11.2";
+export const VERSION = "11.2.1";
 export const SCHEMA = 10;
 export const MINUTE = 60000;
 export const HOUR = 60 * MINUTE;

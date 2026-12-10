@@ -1,14 +1,14 @@
 // Notion-Widget: volle Bedienung, lokaler Speicher, Synchronisierung mit der Windows-App.
 
-import * as C from "./core.js?v=11.2";
-import * as CONFIG from "./config.js?v=11.2";
-import { createController, resolveRoom, setRoom } from "./app.js?v=11.2";
-import { startSync } from "./sync.js?v=11.2";
-import { SoundEngine } from "./sounds.js?v=11.2";
-import { mountClocks } from "./ui.js?v=11.2";
-import { createRuntime } from "./runtime.js?v=11.2";
-import { createNotionClient } from "./notion.js?v=11.2";
-import { $, setChip, serverState, peerState, wireCopyButtons, embedUrl, companionUrl } from "./shared-ui.js?v=11.2";
+import * as C from "./core.js?v=11.2.1";
+import * as CONFIG from "./config.js?v=11.2.1";
+import { createController, resolveRoom, setRoom } from "./app.js?v=11.2.1";
+import { startSync } from "./sync.js?v=11.2.1";
+import { SoundEngine } from "./sounds.js?v=11.2.1";
+import { mountClocks } from "./ui.js?v=11.2.1";
+import { createRuntime } from "./runtime.js?v=11.2.1";
+import { createNotionClient } from "./notion.js?v=11.2.1";
+import { $, setChip, serverState, peerState, wireCopyButtons, embedUrl, companionUrl } from "./shared-ui.js?v=11.2.1";
 
 const FIREBASE_DATABASE_URL = CONFIG.FIREBASE_DATABASE_URL || "";
 const databaseURL = C.isValidDatabaseUrl(FIREBASE_DATABASE_URL) ? FIREBASE_DATABASE_URL.trim().replace(/\/$/, "") : "";

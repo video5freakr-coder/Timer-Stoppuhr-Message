@@ -3,8 +3,9 @@
 // Browser erlauben nur ein Mini-Fenster gleichzeitig: Der ⧉-Knopf einer anderen Gruppe wechselt die Gruppe.
 // Fährt die Maus über das Fenster, erscheint klein der Umschalter Beide / Stoppuhr / Timer.
 // Klingelt ein Timer, stoppt ein Klick auf seine Zeit den Alarm.
+// Der kleine Knopf ↗ unten rechts holt die App nach vorne, ohne das Mini-Fenster zu schliessen.
 
-import * as C from "./core.js?v=11.2";
+import * as C from "./core.js?v=11.2.1";
 
 const MODES = { both: "Beide", stopwatch: "Stoppuhr", timer: "Timer" };
 
@@ -25,6 +26,8 @@ body:hover .modes { opacity:1; }
 .ringing { background:var(--danger-soft); cursor:pointer; animation:ring 1.2s ease-in-out infinite; }
 @keyframes ring { 50% { background:transparent; } }
 .empty { margin:auto; color:var(--muted); font-size:11px; }
+.back { position:absolute; right:3px; bottom:3px; z-index:2; display:grid; place-items:center; width:16px; height:16px; padding:0; border:0; border-radius:5px; font:inherit; font-size:10px; line-height:1; color:var(--muted); background:rgba(255,255,255,.06); cursor:pointer; opacity:.55; }
+.back:hover { opacity:1; color:var(--strong); background:rgba(255,255,255,.14); }
 `;
 
 export function pipSupported() {
@@ -59,6 +62,13 @@ export async function openPip(controller, sounds, groupId) {
   modes.innerHTML = Object.entries(MODES).map(([value, label]) => `<button type="button" data-mode="${value}">${label}</button>`).join("");
   root.append(modes);
 
+  const back = doc.createElement("button");
+  back.type = "button";
+  back.className = "back";
+  back.title = "Zur App (Mini-Fenster bleibt offen)";
+  back.textContent = "↗";
+  root.append(back);
+
   const rows = new Map();
   const empty = doc.createElement("p");
   empty.className = "empty";
@@ -90,7 +100,7 @@ export async function openPip(controller, sounds, groupId) {
     shown.forEach((clock, index) => {
       let row = rows.get(clock.id);
       if (!row) { row = buildRow(clock); rows.set(clock.id, row); }
-      if (root.children[index + 1] !== row) root.insertBefore(row, root.children[index + 1] || null);
+      if (root.children[index + 2] !== row) root.insertBefore(row, root.children[index + 2] || null);
       const ms = clock.kind === "timer" ? C.timerMs(clock, now) : C.stopwatchMs(clock, now);
       const ringing = clock.kind === "timer" && C.alarmActive(clock, now);
       row.className = ["row", shown.length === 1 && "single",
@@ -110,6 +120,11 @@ export async function openPip(controller, sounds, groupId) {
   };
 
   root.addEventListener("click", event => {
+    if (event.target.closest(".back")) {
+      // Holt das App-Fenster nach vorne; das Mini-Fenster bleibt offen.
+      window.focus();
+      return;
+    }
     const modeButton = event.target.closest("button[data-mode]");
     if (modeButton) {
       mode = modeButton.dataset.mode;

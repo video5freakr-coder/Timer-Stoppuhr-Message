@@ -2,7 +2,7 @@
 // Karten werden einmal aufgebaut und danach nur gezielt aktualisiert –
 // so verliert ein Eingabefeld nie den Fokus, wenn eine Änderung von der Gegenseite eintrifft.
 
-import * as C from "./core.js?v=11.2";
+import * as C from "./core.js?v=11.2.1";
 
 const AMBIENT_OPTIONS = Object.entries(C.AMBIENT)
   .map(([value, sound]) => `<option value="${value}">${sound.option}</option>`).join("");

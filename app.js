@@ -2,7 +2,7 @@
 // Jede Änderung wird sofort lokal gespeichert (übersteht Neuladen und Abstürze)
 // und anschliessend an Firebase geschickt. Beim Verbinden gewinnt pro Uhr die neuere Änderung.
 
-import * as C from "./core.js?v=11.2";
+import * as C from "./core.js?v=11.2.1";
 
 const KEY_PREFIX = "lernTimer.v10";
 const LEGACY = {
