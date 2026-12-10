@@ -5,7 +5,7 @@
 // Klingelt ein Timer, stoppt ein Klick auf seine Zeit den Alarm.
 // Der kleine Knopf ↗ unten rechts holt die App nach vorne, ohne das Mini-Fenster zu schliessen.
 
-import * as C from "./core.js?v=11.2.1";
+import * as C from "./core.js?v=11.2.2";
 
 const MODES = { both: "Beide", stopwatch: "Stoppuhr", timer: "Timer" };
 

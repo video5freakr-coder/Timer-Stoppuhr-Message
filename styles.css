@@ -204,11 +204,10 @@ input[type="time"] {
 
 .until-field[hidden], .inputs[hidden], .until-quick[hidden], .adjust-row[hidden] { display: none; }
 
-/* Bis Uhrzeit: links Punkt 1–4, rechts +1/+5/+10/+30 min, je 2 × 2 */
-.until-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-.quick-grid button { padding: 7px 3px; font-size: 11px; color: var(--text); background: var(--soft); }
-.quick-grid button:hover { background: var(--soft-hover); }
+/* Bis Uhrzeit: Punkt 1–4 über die ganze Breite; +/− Knöpfe wie immer unter der Anzeige */
+.until-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.until-quick button { padding: 7px 3px; font-size: 11px; color: var(--text); background: var(--soft); }
+.until-quick button:hover { background: var(--soft-hover); }
 .pair-pip { padding: 4px 8px; }
 
 /* Study Tracker in der Windows-App */

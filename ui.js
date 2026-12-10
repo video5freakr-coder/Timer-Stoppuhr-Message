@@ -2,7 +2,7 @@
 // Karten werden einmal aufgebaut und danach nur gezielt aktualisiert –
 // so verliert ein Eingabefeld nie den Fokus, wenn eine Änderung von der Gegenseite eintrifft.
 
-import * as C from "./core.js?v=11.2.1";
+import * as C from "./core.js?v=11.2.2";
 
 const AMBIENT_OPTIONS = Object.entries(C.AMBIENT)
   .map(([value, sound]) => `<option value="${value}">${sound.option}</option>`).join("");
@@ -86,12 +86,7 @@ const TIMER_BODY = `
       <button type="button" data-action="mode" data-mode="until">Bis Uhrzeit</button>
     </div>
     <div class="until-quick" data-role="until-quick">
-      <div class="quick-grid">
-        ${[1, 2, 3, 4].map(n => `<button type="button" data-action="hour" data-hour="${n}" title="Bis zur ${n}. vollen Stunde ab jetzt">Punkt ${n}</button>`).join("")}
-      </div>
-      <div class="quick-grid">
-        ${[1, 5, 10, 30].map(m => `<button type="button" data-action="adjust" data-minutes="${m}">+${m} min</button>`).join("")}
-      </div>
+      ${[1, 2, 3, 4].map(n => `<button type="button" data-action="hour" data-hour="${n}" title="Bis zur ${n}. vollen Stunde ab jetzt">Punkt ${n}</button>`).join("")}
     </div>
     <label class="field until-field" data-role="until">Läuft bis (Uhrzeit)<input type="time" data-field="until" step="300"></label>
     <div class="inputs" data-role="duration">
@@ -203,7 +198,6 @@ export function mountClocks(root, controller, sounds, { notion = null, onPip = n
       const until = clock.mode === "until";
       refs.untilBox.hidden = !until;
       refs.quickBox.hidden = !until;
-      refs.adjustRows.forEach(row => { row.hidden = until; });
       refs.durationBox.hidden = until;
       refs.modeButtons.forEach(button => {
         button.setAttribute("aria-pressed", String(button.dataset.mode === clock.mode));
