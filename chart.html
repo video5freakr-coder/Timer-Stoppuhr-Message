@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ø Lernzeit pro Tag</title>
+  <link rel="icon" href="icon-192.png">
+  <style>
+    /* Balkendiagramm für Notion (Embed): Ø Lernzeit pro Tag, Farben wie Notion im Dunkelmodus */
+    :root { color-scheme: dark; --bg: #191919; --text: rgba(255,255,255,.81); --muted: rgba(255,255,255,.46); --bar: rgba(255,255,255,.22); --accent: #2383e2; --line: rgba(255,255,255,.08); }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { display: flex; flex-direction: column; height: 100%; padding: 10px 12px 8px; }
+    svg { flex: 1; width: 100%; min-height: 0; }
+    .value { fill: var(--text); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .value.current { fill: var(--accent); }
+    .label { fill: var(--muted); font-size: 12px; font-weight: 600; }
+    .msg { margin: auto; color: var(--muted); font-size: 12px; text-align: center; }
+  </style>
+</head>
+<body>
+  <main id="root"><p class="msg">Lade …</p></main>
+  <script type="module">
+    import * as CONFIG from "./config.js?v=11.2.2";
+
+    const root = document.getElementById("root");
+    const room = new URLSearchParams(location.search).get("room") || "";
+    const worker = String(CONFIG.NOTION_WORKER_URL || "").replace(/\/$/, "");
+    const pad = n => String(n).padStart(2, "0");
+    const hm = minutes => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+    const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+
+    function message(text) {
+      root.innerHTML = "";
+      const p = document.createElement("p");
+      p.className = "msg";
+      p.textContent = text;
+      root.append(p);
+    }
+
+    // Von unten nach oben wachsende Balken, Wert darüber, Zeitraum darunter. „7 Tage“ blau wie im Check-in.
+    function draw(periods) {
+      const W = 400, H = 200, top = 22, bottom = 24, gap = 18;
+      const values = periods.map(p => p.minutes ?? 0);
+      const max = Math.max(60, ...values) * 1.08;
+      const bw = (W - gap * (periods.length + 1)) / periods.length;
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      const el = (name, attrs, text) => {
+        const node = document.createElementNS(ns, name);
+        Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
+        if (text != null) node.textContent = text;
+        svg.append(node);
+        return node;
+      };
+      const base = H - bottom;
+      el("line", { x1: gap / 2, x2: W - gap / 2, y1: base + 0.5, y2: base + 0.5, stroke: "var(--line)" });
+      periods.forEach((period, index) => {
+        const x = gap + index * (bw + gap);
+        const current = period.key === "7T";
+        const h = period.minutes == null ? 0 : Math.max(2, (period.minutes / max) * (base - top));
+        el("rect", { x, y: base - h, width: bw, height: h, rx: 5, fill: current ? "var(--accent)" : "var(--bar)" });
+        el("text", { x: x + bw / 2, y: base - h - 7, "text-anchor": "middle", class: `value${current ? " current" : ""}` },
+          period.minutes == null ? "–" : hm(period.minutes));
+        el("text", { x: x + bw / 2, y: H - 6, "text-anchor": "middle", class: "label" }, period.label);
+      });
+      root.innerHTML = "";
+      root.append(svg);
+    }
+
+    async function load() {
+      if (!worker) return message("Notion-Worker ist in config.js nicht eingetragen.");
+      if (!room) return message("Im Embed-Link fehlt ?room=… (dein Verbindungscode).");
+      try {
+        const response = await fetch(`${worker}/averages?date=${today()}`, { headers: { "X-Lern-Timer-Code": room } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || `Fehler ${response.status}`);
+        draw(data.periods || []);
+      } catch (error) {
+        message(`Konnte nicht laden: ${error.message}`);
+      }
+    }
+
+    load();
+    // Beim Zurückkehren zur Seite und alle 10 Minuten aktualisieren.
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+    setInterval(load, 600000);
+  </script>
+</body>
+</html>

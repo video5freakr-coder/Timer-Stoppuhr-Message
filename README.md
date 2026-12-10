@@ -129,6 +129,7 @@ Bei jeder neuen Version die Dateien wieder hochladen. Die Versionsnummer steckt 
 | `sounds.js` | Alle Klänge |
 | `pip.js` | Mini-Fenster |
 | `notion.js` | Verbindung zum Notion-Worker |
+| `chart.html` | Balkendiagramm „Ø Lernzeit pro Tag“ für Notion (Embed mit `?room=…`) |
 | `worker/lern-timer-notion.js` | Cloudflare Worker (wird in Cloudflare eingefügt, nicht auf GitHub gebraucht) |
 | `sw.js`, `manifest.webmanifest`, Icons | Installierbare App, Offline-Start, Benachrichtigungs-Knöpfe |
 | `config.js` | Deine Firebase-Adresse |
