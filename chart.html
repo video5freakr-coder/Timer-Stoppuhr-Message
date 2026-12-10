@@ -15,6 +15,7 @@
     .value { fill: var(--text); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
     .value.current { fill: var(--accent); }
     .label { fill: var(--muted); font-size: 12px; font-weight: 600; }
+    .goal { fill: var(--muted); font-size: 11px; font-weight: 650; }
     .msg { margin: auto; color: var(--muted); font-size: 12px; text-align: center; }
   </style>
 </head>
@@ -41,8 +42,9 @@
     // Von unten nach oben wachsende Balken, Wert darüber, Zeitraum darunter. „7 Tage“ blau wie im Check-in.
     function draw(periods) {
       const W = 400, H = 200, top = 22, bottom = 24, gap = 18;
+      const GOAL = 240; // Ziel: 4 Stunden pro Tag
       const values = periods.map(p => p.minutes ?? 0);
-      const max = Math.max(60, ...values) * 1.08;
+      const max = Math.max(GOAL, ...values) * 1.08;
       const bw = (W - gap * (periods.length + 1)) / periods.length;
       const ns = "http://www.w3.org/2000/svg";
       const svg = document.createElementNS(ns, "svg");
@@ -57,6 +59,12 @@
       };
       const base = H - bottom;
       el("line", { x1: gap / 2, x2: W - gap / 2, y1: base + 0.5, y2: base + 0.5, stroke: "var(--line)" });
+      // Gestrichelte Referenzlinie bei 4 h (wird nach den Balken gezeichnet, damit sie darüber liegt)
+      const drawGoal = () => {
+        const y = base - (GOAL / max) * (base - top);
+        el("line", { x1: gap / 2, x2: W - gap / 2, y1: y, y2: y, stroke: "rgba(255,255,255,.55)", "stroke-width": 1.2, "stroke-dasharray": "5 4" });
+        el("text", { x: W - gap / 2, y: y - 5, "text-anchor": "end", class: "goal" }, "4 h");
+      };
       periods.forEach((period, index) => {
         const x = gap + index * (bw + gap);
         const current = period.key === "7T";
@@ -66,6 +74,7 @@
           period.minutes == null ? "–" : hm(period.minutes));
         el("text", { x: x + bw / 2, y: H - 6, "text-anchor": "middle", class: "label" }, period.label);
       });
+      drawGoal();
       root.innerHTML = "";
       root.append(svg);
     }
