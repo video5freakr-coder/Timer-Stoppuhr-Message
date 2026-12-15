@@ -4,10 +4,13 @@
 // Fährt die Maus über das Fenster, erscheint klein der Umschalter Beide / Stoppuhr / Timer.
 // Klingelt ein Timer, stoppt ein Klick auf seine Zeit den Alarm.
 // Der kleine Knopf ↗ unten rechts holt die App nach vorne, ohne das Mini-Fenster zu schliessen.
+// Unten links: Start/Pause der Gruppe (nur Symbol). Oben links (beim Darüberfahren): zwischen Gruppen wechseln.
 
-import * as C from "./core.js?v=11.2.2";
+import * as C from "./core.js?v=11.3.0";
 
 const MODES = { both: "Beide", stopwatch: "Stoppuhr", timer: "Timer" };
+const ICON_PLAY = '<svg viewBox="0 0 16 16" width="9" height="9" aria-hidden="true"><path d="M4 2.2v11.6L13.4 8z" fill="currentColor"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 16 16" width="9" height="9" aria-hidden="true"><rect x="3" y="2.2" width="3.4" height="11.6" rx="1" fill="currentColor"/><rect x="9.6" y="2.2" width="3.4" height="11.6" rx="1" fill="currentColor"/></svg>';
 
 const PIP_CSS = `
 :root { color-scheme: dark; --bg:#191919; --strong:rgba(255,255,255,.9); --muted:rgba(255,255,255,.42); --soft:rgba(255,255,255,.07); --danger:#eb5757; --danger-soft:rgba(235,87,87,.16); }
@@ -28,6 +31,12 @@ body:hover .modes { opacity:1; }
 .empty { margin:auto; color:var(--muted); font-size:11px; }
 .back { position:absolute; right:3px; bottom:3px; z-index:2; display:grid; place-items:center; width:16px; height:16px; padding:0; border:0; border-radius:5px; font:inherit; font-size:10px; line-height:1; color:var(--muted); background:rgba(255,255,255,.06); cursor:pointer; opacity:.55; }
 .back:hover { opacity:1; color:var(--strong); background:rgba(255,255,255,.14); }
+.toggle { position:absolute; left:3px; bottom:3px; z-index:2; display:grid; place-items:center; width:16px; height:16px; padding:0; border:0; border-radius:5px; color:var(--muted); background:rgba(255,255,255,.06); cursor:pointer; opacity:.7; }
+.toggle:hover { opacity:1; color:var(--strong); background:rgba(255,255,255,.14); }
+.groups { position:absolute; top:2px; left:3px; z-index:2; display:flex; gap:2px; opacity:0; transition:opacity .15s; }
+body:hover .groups { opacity:1; }
+.groups button { border:0; border-radius:6px; min-width:15px; padding:1px 4px; font:inherit; font-size:9px; color:var(--muted); background:#262626; cursor:pointer; }
+.groups button[aria-pressed="true"] { color:var(--strong); background:#333; }
 `;
 
 export function pipSupported() {
@@ -69,6 +78,17 @@ export async function openPip(controller, sounds, groupId) {
   back.textContent = "↗";
   root.append(back);
 
+  const toggle = doc.createElement("button");
+  toggle.type = "button";
+  toggle.className = "toggle";
+  toggle.dataset.mode = "";
+  root.append(toggle);
+
+  const groupBar = doc.createElement("div");
+  groupBar.className = "groups";
+  root.append(groupBar);
+  const FIXED = 4; // modes, back, toggle, groupBar stehen vor den Zeilen
+
   const rows = new Map();
   const empty = doc.createElement("p");
   empty.className = "empty";
@@ -100,7 +120,7 @@ export async function openPip(controller, sounds, groupId) {
     shown.forEach((clock, index) => {
       let row = rows.get(clock.id);
       if (!row) { row = buildRow(clock); rows.set(clock.id, row); }
-      if (root.children[index + 2] !== row) root.insertBefore(row, root.children[index + 2] || null);
+      if (root.children[index + FIXED] !== row) root.insertBefore(row, root.children[index + FIXED] || null);
       const ms = clock.kind === "timer" ? C.timerMs(clock, now) : C.stopwatchMs(clock, now);
       const ringing = clock.kind === "timer" && C.alarmActive(clock, now);
       row.className = ["row", shown.length === 1 && "single",
@@ -109,6 +129,25 @@ export async function openPip(controller, sounds, groupId) {
       if (row._refs.name.textContent !== clock.label) row._refs.name.textContent = clock.label;
       if (row._refs.time.textContent !== time) row._refs.time.textContent = time;
     });
+    // Start/Pause der angezeigten Gruppe (wie „Gruppe starten/pausieren/fortsetzen“).
+    const mode = found ? C.masterMode(controller.clocks, found.clocks.map(clock => clock.id)) : "start";
+    if (toggle.dataset.mode !== mode) {
+      toggle.dataset.mode = mode;
+      toggle.innerHTML = mode === "pause" ? ICON_PAUSE : ICON_PLAY;
+      toggle.title = { pause: "Gruppe pausieren", resume: "Gruppe fortsetzen", start: "Gruppe starten" }[mode];
+    }
+    toggle.hidden = !found;
+
+    // Gruppenwahl: eine Nummer pro Gruppe, Name der Stoppuhr als Hinweis.
+    const groups = C.groupsOf(controller.clocks);
+    const signature = groups.map(item => `${item.id}:${item.stopwatches[0]?.label || item.label}`).join("|");
+    if (groupBar.dataset.signature !== signature) {
+      groupBar.dataset.signature = signature;
+      groupBar.innerHTML = groups.length > 1 ? groups.map((item, index) =>
+        `<button type="button" data-group="${item.id}" title="${(item.stopwatches[0]?.label || item.timers[0]?.label || item.label).replace(/"/g, "&quot;")}">${index + 1}</button>`).join("") : "";
+    }
+    groupBar.querySelectorAll("button").forEach(button => button.setAttribute("aria-pressed", String(found && button.dataset.group === found.id)));
+
     if (!shown.length && !empty.isConnected) root.append(empty);
     if (shown.length && empty.isConnected) empty.remove();
   }
@@ -125,7 +164,23 @@ export async function openPip(controller, sounds, groupId) {
       window.focus();
       return;
     }
-    const modeButton = event.target.closest("button[data-mode]");
+    if (event.target.closest(".toggle")) {
+      const found = currentGroup();
+      if (found) {
+        sounds.unlock();
+        controller.master(found.clocks.map(clock => clock.id));
+        render();
+      }
+      return;
+    }
+    const groupButton = event.target.closest("button[data-group]");
+    if (groupButton) {
+      group = groupButton.dataset.group;
+      remember();
+      render();
+      return;
+    }
+    const modeButton = event.target.closest(".modes button[data-mode]");
     if (modeButton) {
       mode = modeButton.dataset.mode;
       remember();

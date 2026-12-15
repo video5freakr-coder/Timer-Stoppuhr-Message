@@ -1,7 +1,7 @@
 // Service Worker der Windows-App: Offline-Start, Benachrichtigungs-Klicks.
 // Speichert nur die eigenen App-Dateien und die Firebase-Bibliothek – nichts anderes.
 
-const VERSION = "11.2.2";
+const VERSION = "11.3.0";
 const CACHE = `lern-timer-${VERSION}`;
 const APP_FILES = [
   "./companion.html",
@@ -10,7 +10,7 @@ const APP_FILES = [
   "./icon-192.png",
   "./icon-512.png",
   ...["styles.css", "core.js", "app.js", "sync.js", "sounds.js", "ui.js", "runtime.js", "pip.js",
-    "shared-ui.js", "widget.js", "companion.js", "config.js", "notion.js"].map(file => `./${file}?v=${VERSION}`)
+    "shared-ui.js", "widget.js", "companion.js", "config.js", "notion.js", "flow.js"].map(file => `./${file}?v=${VERSION}`)
 ];
 const FIREBASE_CDN = "https://www.gstatic.com/firebasejs/";
 

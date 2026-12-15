@@ -1,16 +1,16 @@
 // Windows-App (installierbare Edge-App): volle Bedienung, Windows-Benachrichtigungen,
 // Alarmton und Mini-Fenster, das über allen Fenstern bleibt.
 
-import * as C from "./core.js?v=11.2.2";
-import * as CONFIG from "./config.js?v=11.2.2";
-import { createController, resolveRoom, setRoom } from "./app.js?v=11.2.2";
-import { startSync } from "./sync.js?v=11.2.2";
-import { SoundEngine } from "./sounds.js?v=11.2.2";
-import { mountClocks } from "./ui.js?v=11.2.2";
-import { createRuntime } from "./runtime.js?v=11.2.2";
-import { pipSupported, openPip } from "./pip.js?v=11.2.2";
-import { createNotionClient } from "./notion.js?v=11.2.2";
-import { $, setChip, serverState, peerState, wireCopyButtons, embedUrl } from "./shared-ui.js?v=11.2.2";
+import * as C from "./core.js?v=11.3.0";
+import * as CONFIG from "./config.js?v=11.3.0";
+import { createController, resolveRoom, setRoom } from "./app.js?v=11.3.0";
+import { startSync } from "./sync.js?v=11.3.0";
+import { SoundEngine } from "./sounds.js?v=11.3.0";
+import { mountClocks } from "./ui.js?v=11.3.0";
+import { createRuntime } from "./runtime.js?v=11.3.0";
+import { pipSupported, openPip } from "./pip.js?v=11.3.0";
+import { createNotionClient } from "./notion.js?v=11.3.0";
+import { $, setChip, serverState, peerState, wireCopyButtons, embedUrl } from "./shared-ui.js?v=11.3.0";
 
 const FIREBASE_DATABASE_URL = CONFIG.FIREBASE_DATABASE_URL || "";
 const NOTION_PAGE_URL = CONFIG.NOTION_PAGE_URL || "https://www.notion.so/";
@@ -65,11 +65,12 @@ function start(currentRoom) {
   const notionClient = createNotionClient({ workerUrl: CONFIG.NOTION_WORKER_URL, room: currentRoom });
   const notion = {
     enabled: notionClient.enabled,
-    async add(minutes) {
-      const result = await notionClient.add(minutes);
+    async add(minutes, date) {
+      const result = await notionClient.add(minutes, date);
       refreshStudy();
       return result;
-    }
+    },
+    log: entry => notionClient.log(entry)
   };
   // Mini-Fenster pro Gruppe: Knopf ⧉ in jeder Gruppe (nur wenn Edge/Chrome es unterstützt).
   const onPip = pipSupported() ? async groupId => {
@@ -118,7 +119,7 @@ function start(currentRoom) {
       data: { clockId: clock.id, expiryId: clock.expiryId, notionUrl: NOTION_PAGE_URL },
       actions: [
         { action: "stop", title: "Alarm stoppen" },
-        { action: "notion", title: "Stoppen und Notion öffnen" }
+        { action: "pause", title: "Pausieren" }
       ]
     };
     shownNotifications.set(tag, { clockId: clock.id, expiryId: clock.expiryId });
@@ -158,7 +159,9 @@ function start(currentRoom) {
     const clock = controller.clocks[data.clockId];
     if (!clock || (data.expiryId && clock.expiryId !== data.expiryId)) return;
     // „Notion öffnen“ stoppt den Alarm ebenfalls; die Seite öffnet der Service Worker.
-    if (data.action === "stop" || data.action === "notion") controller.stopAlarm(clock.id);
+    // „Pausieren“ pausiert die ganze Gruppe des Timers (wie „Gruppe pausieren“) und stoppt den Alarm.
+    if (data.action === "pause") controller.pauseGroupOf(clock.id);
+    if (data.action === "stop" || data.action === "notion" || data.action === "pause") controller.stopAlarm(clock.id);
     if (data.action === "snooze") {
       const remaining = C.timerMs(clock, controller.now());
       controller.adjust(clock.id, (5 * C.MINUTE - remaining) / C.MINUTE);

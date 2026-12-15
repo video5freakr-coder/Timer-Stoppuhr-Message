@@ -253,6 +253,18 @@ export class SoundEngine {
     else ctx.resume().then(play).catch(() => {});
   }
 
+  // Vorwarnung vor Ablauf: ein einzelner, leiser Klangschalen-Ton (wie bei der Meditation).
+  playReminder(volume = 0.12) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running") return false;
+    const output = ctx.createGain();
+    output.gain.value = 1;
+    output.connect(ctx.destination);
+    playBowl(ctx, output, Math.min(0.3, Math.max(0.05, volume)), 329.63);
+    setTimeout(() => { try { output.disconnect(); } catch (_) {} }, 7000);
+    return true;
+  }
+
   stopAll() {
     [...this.ambient.keys()].forEach(id => this.stopAmbient(id));
     [...this.alarms.keys()].forEach(id => this.stopAlarm(id));

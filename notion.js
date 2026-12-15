@@ -2,7 +2,7 @@
 // Der Browser darf nicht direkt mit Notion sprechen: Der geheime Notion-Schlüssel liegt nur im Worker.
 // Der Worker lässt nur Anfragen mit deinem Verbindungscode zu.
 
-import { studyDate } from "./core.js?v=11.2.2";
+import { studyDate } from "./core.js?v=11.3.0";
 
 export function createNotionClient({ workerUrl, room }) {
   const base = String(workerUrl || "").trim().replace(/\/$/, "");
@@ -37,6 +37,10 @@ export function createNotionClient({ workerUrl, room }) {
     },
     setSession(session, date = studyDate(Date.now())) {
       return request("/session", { method: "POST", body: { date, session } });
+    },
+    // Ein Eintrag im Break Tracker (Study- oder Pausen-Abschnitt mit Uhrzeit).
+    log(entry) {
+      return request("/log", { method: "POST", body: entry });
     }
   };
 }

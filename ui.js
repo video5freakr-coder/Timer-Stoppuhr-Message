@@ -2,7 +2,8 @@
 // Karten werden einmal aufgebaut und danach nur gezielt aktualisiert –
 // so verliert ein Eingabefeld nie den Fokus, wenn eine Änderung von der Gegenseite eintrifft.
 
-import * as C from "./core.js?v=11.2.2";
+import * as C from "./core.js?v=11.3.0";
+import { createFlow } from "./flow.js?v=11.3.0";
 
 const AMBIENT_OPTIONS = Object.entries(C.AMBIENT)
   .map(([value, sound]) => `<option value="${value}">${sound.option}</option>`).join("");
@@ -10,6 +11,9 @@ const ALARM_OPTIONS = Object.entries(C.ALARMS)
   .map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
 const DURATION_OPTIONS = Object.entries(C.ALARM_DURATIONS)
   .map(([value, item]) => `<option value="${value}">${item.label}</option>`).join("");
+const REMINDER_OPTIONS = Object.entries(C.REMINDER_OPTIONS)
+  .map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+const STUDY_PRESET_MS = 25 * C.MINUTE;
 
 export const ICONS = {
   play: '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M4 2.2v11.6L13.4 8z" fill="currentColor"/></svg>',
@@ -73,7 +77,7 @@ const STOPWATCH_BODY = `
   </div>`;
 
 const adjustButtons = sign =>
-  `<button type="button" class="seconds" data-action="adjust" data-minutes="${sign * 5 / 60}" title="${sign > 0 ? "5 Sekunden mehr" : "5 Sekunden weniger"}">${sign > 0 ? "+" : "−"}5 s</button>` +
+  `<button type="button" class="seconds" data-action="round-seconds" data-direction="${sign}" title="${sign > 0 ? "Sekunden auf 00 – auf die nächste volle Minute aufrunden" : "Sekunden auf 00 – auf die volle Minute abrunden"}">0 s</button>` +
   [1, 5, 10, 30]
     .map(minutes => `<button type="button" data-action="adjust" data-minutes="${sign * minutes}">${sign > 0 ? "+" : "−"}${minutes} min</button>`)
     .join("");
@@ -93,6 +97,9 @@ const TIMER_BODY = `
       <label class="field">Stunden<input type="number" data-field="hours" min="0" max="99" inputmode="numeric"></label>
       <label class="field">Minuten<input type="number" data-field="minutes" min="0" max="59" inputmode="numeric"></label>
       <label class="field">Sekunden<input type="number" data-field="seconds" min="0" max="59" inputmode="numeric"></label>
+    </div>
+    <div class="preset-row" data-role="preset" hidden>
+      <button type="button" data-action="preset" data-ms="${STUDY_PRESET_MS}" title="Timer auf 00:25:00 setzen (läuft er, läuft er ab 25:00 weiter)">Set 25 min</button>
     </div>
     <div class="display timer-display">00:25:00</div>
     <div class="progress" aria-hidden="true"><span></span></div>
@@ -116,6 +123,7 @@ const TIMER_BODY = `
           </span>
         </div>
         <label class="row"><span>Alarmdauer</span><select data-field="alarm-duration">${DURATION_OPTIONS}</select></label>
+        <label class="row"><span>Vorwarnung</span><select data-field="alarm-reminder" title="Leiser Klangschalen-Ton vor Ablauf">${REMINDER_OPTIONS}</select></label>
         <label class="row"><span>Lautstärke</span><input type="range" data-field="alarm-volume" min="0" max="0.40" step="0.01"></label>
       </div>
     </details>
@@ -147,6 +155,7 @@ export function mountClocks(root, controller, sounds, { notion = null, onPip = n
   let toastTimer = null;
   let toastUndo = null;
   let wantsSound = false;
+  const flow = notion ? createFlow(controller, notion, { toast: message => showToast(message) }) : null;
 
   function build(clock) {
     const card = document.createElement("details");
@@ -174,6 +183,8 @@ export function mountClocks(root, controller, sounds, { notion = null, onPip = n
       quickBox: card.querySelector('[data-role="until-quick"]'),
       adjustRows: [...card.querySelectorAll('[data-role="adjust"]')],
       durationBox: card.querySelector('[data-role="duration"]'),
+      presetBox: card.querySelector('[data-role="preset"]'),
+      secondsButtons: [...card.querySelectorAll('[data-action="round-seconds"]')],
       fields: Object.fromEntries([...card.querySelectorAll("[data-field]")].map(input => [input.dataset.field, input])),
       soundNote: card.querySelector('[data-role="sound-note"]')
     };
@@ -204,6 +215,9 @@ export function mountClocks(root, controller, sounds, { notion = null, onPip = n
         button.disabled = clock.running;
       });
       setValue(fields.until, clock.untilTime);
+      refs.presetBox.hidden = !(C.STUDY_PATTERN.test(clock.label) && !C.BREAK_PATTERN.test(clock.label));
+      refs.secondsButtons.forEach(button => { button.hidden = until; });
+      refs.adjustRows.forEach(row => row.classList.toggle("no-seconds", until));
       if (!until) {
         const seconds = Math.floor(clock.durationMs / 1000);
         setValue(fields.hours, Math.floor(seconds / 3600));
@@ -214,6 +228,7 @@ export function mountClocks(root, controller, sounds, { notion = null, onPip = n
       setValue(fields["alarm-enabled"], clock.alarm.enabled);
       setValue(fields["alarm-type"], clock.alarm.type);
       setValue(fields["alarm-duration"], clock.alarm.duration);
+      setValue(fields["alarm-reminder"], clock.alarm.reminder);
       setValue(fields["alarm-volume"], clock.alarm.volume);
       setText(refs.summaryValue, clock.alarm.enabled
         ? `${C.ALARMS[clock.alarm.type]} · ${C.ALARM_DURATIONS[clock.alarm.duration].short}`
@@ -331,6 +346,17 @@ export function mountClocks(root, controller, sounds, { notion = null, onPip = n
     }
     const now = controller.now();
     const ms = group.stopwatches.reduce((sum, clock) => sum + C.stopwatchMs(clock, now), 0);
+    // Break-Gruppe: als Pause in den Break Tracker (nicht in die Lernzeit).
+    if (group.stopwatches.some(clock => C.roleOf(clock) === "break")) {
+      const breakMinutes = C.roundBreakMinutes(ms);
+      const saved = controller.snapshot(group.clocks.map(clock => clock.id));
+      controller.resetMany(group.clocks.map(clock => clock.id));
+      if (breakMinutes >= 1) {
+        flow?.enqueue("Pause", now - ms, now, breakMinutes);
+        showToast(`Pause ${C.formatHM(breakMinutes)} gespeichert`, () => controller.restore(saved));
+      }
+      return;
+    }
     const minutes = C.roundMinutes(ms);
     if (minutes < 1) {
       showToast("Unter einer Minute gelernt – nichts eingetragen.");
@@ -343,6 +369,7 @@ export function mountClocks(root, controller, sounds, { notion = null, onPip = n
       const result = await notion.add(minutes);
       // Erst nach erfolgreichem Eintrag zurücksetzen – sonst geht keine Zeit verloren.
       controller.resetMany(group.clocks.map(clock => clock.id));
+      if (group.stopwatches.some(clock => C.roleOf(clock) === "study")) flow?.enqueue("Study", now - ms, now, minutes);
       showToast(`+${C.formatHM(minutes)} eingetragen · heute total ${C.formatHM(result.after)}`);
     } catch (error) {
       showToast(`Nicht eingetragen: ${error.message || error}. Die Uhren laufen unverändert weiter.`);
@@ -469,6 +496,10 @@ export function mountClocks(root, controller, sounds, { notion = null, onPip = n
       controller.setMode(clock.id, target.dataset.mode);
     } else if (action === "adjust") {
       controller.adjust(clock.id, Number(target.dataset.minutes));
+    } else if (action === "round-seconds") {
+      controller.roundSeconds(clock.id, Number(target.dataset.direction));
+    } else if (action === "preset") {
+      controller.setRemaining(clock.id, Number(target.dataset.ms));
     } else if (action === "stop-alarm") {
       controller.stopAlarm(clock.id);
     } else if (action === "preview") {
@@ -497,6 +528,7 @@ export function mountClocks(root, controller, sounds, { notion = null, onPip = n
     else if (field === "alarm-enabled") controller.setAlarm(clock.id, { enabled: value });
     else if (field === "alarm-type") controller.setAlarm(clock.id, { type: value });
     else if (field === "alarm-duration") controller.setAlarm(clock.id, { duration: value });
+    else if (field === "alarm-reminder") controller.setAlarm(clock.id, { reminder: value });
     else if (field === "alarm-volume") controller.setAlarm(clock.id, { volume: Number(value) });
   });
 
@@ -535,6 +567,7 @@ export function mountClocks(root, controller, sounds, { notion = null, onPip = n
   return {
     setWantsSound(value) { wantsSound = value; },
     showToast,
-    refresh: syncStructure
+    refresh: syncStructure,
+    flow
   };
 }

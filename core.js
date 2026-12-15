@@ -2,7 +2,7 @@
 // Alle Zeiten sind absolute Zeitstempel in Millisekunden (Serverzeit-korrigiert).
 // Dadurch laufen Uhren nach einem Neuladen, Absturz oder Verbindungsabbruch korrekt weiter.
 
-export const VERSION = "11.2.2";
+export const VERSION = "11.3.0";
 export const SCHEMA = 10;
 export const MINUTE = 60000;
 export const HOUR = 60 * MINUTE;
@@ -39,6 +39,17 @@ export const ALARMS = {
 
 // Diese Alarme beginnen leise und werden über 25 Sekunden lauter.
 export const GENTLE_ALARMS = new Set(["marimba", "kalimba", "gong", "breath"]);
+
+// Vorwarnung: leiser Klangschalen-Ton so viele Minuten vor Ablauf (0 = aus).
+export const REMINDER_OPTIONS = {
+  "0": "Aus",
+  "1": "1 Min. vorher",
+  "2": "2 Min. vorher",
+  "3": "3 Min. vorher",
+  "5": "5 Min. vorher",
+  "10": "10 Min. vorher"
+};
+export const DEFAULT_REMINDER = "2";
 
 export const ALARM_DURATIONS = {
   "30": { label: "30 Sekunden", short: "30 Sek." },
@@ -123,7 +134,7 @@ export function createTimer({ id, label = "Timer 1", order, now = 0, durationMs 
     remainingMs: durationMs,
     expiryId: "",
     alarmStoppedId: "",
-    alarm: { enabled: true, type: "egg", duration: "60", volume: 0.16 }
+    alarm: { enabled: true, type: "egg", duration: "60", volume: 0.16, reminder: DEFAULT_REMINDER }
   };
 }
 
@@ -183,7 +194,8 @@ export function normalizeClock(raw) {
       enabled: alarm.enabled !== false,
       type: ALARMS[alarm.type] ? alarm.type : "egg",
       duration: ALARM_DURATIONS[String(alarm.duration)] ? String(alarm.duration) : "60",
-      volume: clamp(alarm.volume ?? 0.16, 0, 0.4)
+      volume: clamp(alarm.volume ?? 0.16, 0, 0.4),
+      reminder: REMINDER_OPTIONS[String(alarm.reminder)] ? String(alarm.reminder) : DEFAULT_REMINDER
     };
   }
   return clock;
@@ -430,6 +442,32 @@ export function setDuration(clock, durationMs) {
   return true;
 }
 
+// Setzt die Restzeit auf einen festen Wert (z.B. 25 Minuten) – auch während der Timer läuft.
+export function setRemaining(clock, ms, now) {
+  if (clock.kind !== "timer") return false;
+  const value = clamp(Math.round(ms / 1000) * 1000, 0, 100 * HOUR);
+  if (clock.mode === "until") {
+    if (clock.running) return false;
+    clock.mode = "duration";
+  }
+  if (!clock.running) return setDuration(clock, value);
+  clock.durationMs = value;
+  clock.endsAt = now + value;
+  clock.expiryId = uid();
+  clock.alarmStoppedId = "";
+  clock.groupPaused = false;
+  return true;
+}
+
+// „0 s“: setzt die Sekunden der Anzeige auf 00 – nach oben (+) oder unten (−) auf die volle Minute.
+export function roundSecondsDelta(clock, direction, now) {
+  if (clock.kind !== "timer" || clock.mode === "until") return 0;
+  const ms = timerMs(clock, now);
+  const seconds = timerSeconds(ms);
+  const target = (direction > 0 ? Math.ceil(seconds / 60) : Math.floor(seconds / 60)) * 60;
+  return target * 1000 - ms;
+}
+
 export function setMode(clock, mode, now = null) {
   if (clock.kind !== "timer" || clock.running) return false;
   const next = mode === "until" ? "until" : "duration";
@@ -554,6 +592,32 @@ export function masterMode(clocks, ids = null) {
 export function roundMinutes(ms) {
   const seconds = Math.floor(Math.max(0, ms) / 1000);
   return Math.floor(seconds / 60) + (seconds % 60 >= 45 ? 1 : 0);
+}
+
+// Pausen: 0–29 Sekunden abrunden, ab 30 Sekunden aufrunden.
+export function roundBreakMinutes(ms) {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  return Math.floor(seconds / 60) + (seconds % 60 >= 30 ? 1 : 0);
+}
+
+// Study- und Break-Stoppuhr werden am Namen erkannt („Study Watch“, „Break Watch“, „Lernen“, „Pause“).
+export const STUDY_PATTERN = /study|lern/i;
+export const BREAK_PATTERN = /break|pause/i;
+
+export function roleOf(clock) {
+  if (!clock || clock.deleted) return "";
+  if (BREAK_PATTERN.test(clock.label)) return "break";
+  if (STUDY_PATTERN.test(clock.label)) return "study";
+  return "";
+}
+
+// Erste sichtbare Stoppuhr mit dieser Rolle und die Timer derselben Gruppe.
+export function findRole(clocks, role) {
+  for (const group of groupsOf(clocks)) {
+    const watch = group.stopwatches.find(clock => roleOf(clock) === role);
+    if (watch) return { watch, timers: group.timers, group };
+  }
+  return null;
 }
 
 export function formatHM(minutes) {

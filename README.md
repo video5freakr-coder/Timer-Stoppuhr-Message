@@ -1,6 +1,20 @@
-# Lern-Timer v11.2
+# Lern-Timer v11.3
 
 Stoppuhren und Timer für Notion, mit einer Windows-App für Benachrichtigungen, Alarmton und ein Mini-Fenster, das immer im Vordergrund bleibt.
+
+## Neu in v11.3
+
+- **„0 s“ statt ±5 Sekunden:** setzt die Sekunden des Timers auf 00 – in der oberen Reihe auf die nächste volle Minute auf, in der unteren ab (z.B. 24:37 → 25:00 bzw. 24:00). Bei „Bis Uhrzeit“ ausgeblendet.
+- **„Set 25 min“** bei jedem Timer mit „Study“ oder „Lern“ im Namen: setzt ihn auf 00:25:00 (läuft er, läuft er ab 25:00 weiter).
+- **Benachrichtigung:** links „Alarm stoppen“, rechts „Pausieren“ (pausiert die ganze Gruppe des Timers).
+- **Vorwarnung:** ein leiser Klangschalen-Ton x Minuten vor Ablauf (Timer → Einstellungen → Vorwarnung; Standard 2 Min., „Aus“ möglich).
+- **Mini-Fenster:** unten links Start/Pause der Gruppe (nur Symbol). Oben links erscheinen beim Darüberfahren Nummern, mit denen du die Gruppe wechselst.
+- **Study/Break-Automatik** (Stoppuhren mit „Study“/„Lern“ bzw. „Break“/„Pause“ im Namen):
+  - Study-Stoppuhr stoppt (Pause, „Gruppe pausieren“, „Pausieren“ in der Meldung) → die Zeit wird in den Study Tracker eingetragen (0–44 s ab, ab 45 s auf) und von der Stoppuhr abgezogen, sobald Notion bestätigt. Gleichzeitig startet die Break-Stoppuhr (und der Break-Timer, falls er unbenutzt ist).
+  - Study-Stoppuhr startet → die Break-Stoppuhr stoppt, ihre Zeit wird als Pause gespeichert (0–29 s ab, ab 30 s auf) und sie springt auf 0. Der Break-Timer wird zurückgesetzt.
+  - „Zurücksetzen“, „In Datenbank“ und „Alle pausieren/starten“ lösen die Automatik nicht aus – so beendest du eine Lernsession, ohne dass eine Pause startet.
+- **Break Tracker** in Notion: jeder Study- und Pausen-Abschnitt mit Uhrzeit, Lerntag und Kalenderwoche. „Zählt“ ist angehakt, wenn die Pause zwischen der ersten und letzten Study desselben Lerntags liegt. In „Avg Weekly Study Time“ stehen dazu „Ø Pause/Tag“, „Σ Pause“ und „Study:Pause“. Pausen, die Notion gerade nicht erreichen, warten auf dem Gerät und werden jede Minute nachgetragen.
+- **Worker:** neuer Weg `/log`. Den Code von `worker/lern-timer-notion.js` einmal in Cloudflare ersetzen (siehe Abschnitt 6, Schritt 3).
 
 ## Neu in v11
 
@@ -102,7 +116,7 @@ Der Browser darf aus Sicherheitsgründen nicht direkt mit Notion sprechen. Dafü
 
 ## Künftige Updates
 
-Bei jeder neuen Version die Dateien wieder hochladen. Die Versionsnummer steckt in den Dateiverweisen (`?v=11.2`), damit Browser nicht mit alten Dateien weiterarbeiten. Die Notion-URL musst du nicht mehr ändern. `config.js` beim Hochladen nicht überschreiben (oder danach die Adressen wieder eintragen). **Ausnahme v11:** `config.js` hat neue Zeilen für Notion. Lade sie einmal mit hoch – die Firebase-Adresse ist darin schon eingetragen.
+Bei jeder neuen Version die Dateien wieder hochladen. Die Versionsnummer steckt in den Dateiverweisen (`?v=11.3.0`), damit Browser nicht mit alten Dateien weiterarbeiten. Die Notion-URL musst du nicht mehr ändern. `config.js` beim Hochladen nicht überschreiben (oder danach die Adressen wieder eintragen). **Ausnahme v11:** `config.js` hat neue Zeilen für Notion. Lade sie einmal mit hoch – die Firebase-Adresse ist darin schon eingetragen.
 
 ## Statusanzeigen
 
@@ -129,6 +143,7 @@ Bei jeder neuen Version die Dateien wieder hochladen. Die Versionsnummer steckt 
 | `sounds.js` | Alle Klänge |
 | `pip.js` | Mini-Fenster |
 | `notion.js` | Verbindung zum Notion-Worker |
+| `flow.js` | Study/Break-Automatik: trägt gestoppte Zeiten ein, Warteschlange für den Break Tracker |
 | `chart.html` | Balkendiagramm „Ø Lernzeit pro Tag“ für Notion (Embed mit `?room=…`) |
 | `worker/lern-timer-notion.js` | Cloudflare Worker (wird in Cloudflare eingefügt, nicht auf GitHub gebraucht) |
 | `sw.js`, `manifest.webmanifest`, Icons | Installierbare App, Offline-Start, Benachrichtigungs-Knöpfe |

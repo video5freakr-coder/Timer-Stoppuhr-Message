@@ -342,9 +342,15 @@ input[type="time"] {
 .inputs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
 .adjust-row { display: grid; grid-template-columns: 0.62fr repeat(4, 1fr); gap: 5px; align-items: center; }
 .adjust-row button { padding: 7px 3px; font-size: 11px; }
-/* ±5 Sekunden: etwas heller und kleiner, ganz links */
+/* „0 s“ (Sekunden auf 00): etwas heller und kleiner, ganz links */
 .adjust-row button.seconds { padding: 4px 2px; font-size: 10px; background: rgba(255, 255, 255, 0.12); }
 .adjust-row button.seconds:hover { background: rgba(255, 255, 255, 0.17); }
+.adjust-row.no-seconds { grid-template-columns: repeat(4, 1fr); }
+.adjust-row button[hidden] { display: none; }
+.preset-row { display: grid; grid-template-columns: 1fr; }
+.preset-row[hidden] { display: none; }
+.preset-row button { padding: 7px 3px; font-size: 11px; color: var(--text); background: var(--soft); }
+.preset-row button:hover { background: var(--soft-hover); }
 .negative button { color: var(--muted); }
 
 .alarm-stop {

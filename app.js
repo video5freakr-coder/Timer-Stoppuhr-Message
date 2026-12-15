@@ -2,7 +2,7 @@
 // Jede Änderung wird sofort lokal gespeichert (übersteht Neuladen und Abstürze)
 // und anschliessend an Firebase geschickt. Beim Verbinden gewinnt pro Uhr die neuere Änderung.
 
-import * as C from "./core.js?v=11.2.2";
+import * as C from "./core.js?v=11.3.0";
 
 const KEY_PREFIX = "lernTimer.v10";
 const LEGACY = {
@@ -49,6 +49,7 @@ export function createController({ role, room, databaseURL, startSync }) {
   const sessionId = C.uid();
 
   const listeners = new Set();
+  const stopListeners = new Set();
   const pendingWrites = new Map();
   let clocks = {};
   let offset = Number(localStorage.getItem(offsetKey)) || 0;
@@ -141,39 +142,94 @@ export function createController({ role, room, databaseURL, startSync }) {
     }
   }
 
-  // Wendet eine Änderung auf eine Kopie an, stempelt sie und verteilt sie.
-  function change(id, mutate, { delay = 0 } = {}) {
-    const current = clocks[id];
-    if (!current) return false;
-    const draft = JSON.parse(JSON.stringify(current));
+  /* ---------- Study/Break-Automatik ---------- */
+  // Stoppt die Study-Stoppuhr, startet die Break-Stoppuhr (und ein unbenutzter Break-Timer).
+  // Startet die Study-Stoppuhr, stoppt die Break-Stoppuhr (und der Break-Timer wird zurückgesetzt).
+  // Wer die Änderung macht (Notion oder Windows-App), meldet das Stoppen an stopListeners –
+  // dort wird die Zeit eingetragen. Zurücksetzen und Löschen zählen nicht als Stoppen.
+
+  function flowState(t) {
+    const state = {};
+    for (const name of ["study", "break"]) {
+      const found = C.findRole(clocks, name);
+      if (found) state[name] = { id: found.watch.id, running: found.watch.running };
+    }
+    return state;
+  }
+
+  function applyFlow(before, t, apply) {
+    const events = [];
+    const study = C.findRole(clocks, "study");
+    const breakRole = C.findRole(clocks, "break");
+    let studyStarted = false;
+
+    if (study && before.study && before.study.id === study.watch.id) {
+      const watch = clocks[study.watch.id];
+      const ms = C.stopwatchMs(watch, t);
+      if (before.study.running && !watch.running && ms > 0) {
+        events.push({ role: "study", id: watch.id, ms, endAt: t });
+        if (breakRole && !clocks[breakRole.watch.id].running) {
+          apply(breakRole.watch.id, (clock, time) => { clock.groupPaused = false; return C.start(clock, time); });
+          for (const timer of breakRole.timers) {
+            const current = clocks[timer.id];
+            if (!current.running && !C.isActive(current, t)) apply(timer.id, (clock, time) => { clock.groupPaused = false; return C.start(clock, time); });
+          }
+        }
+      } else if (!before.study.running && watch.running) {
+        studyStarted = true;
+        if (breakRole) {
+          if (clocks[breakRole.watch.id].running) apply(breakRole.watch.id, (clock, time) => C.pause(clock, time));
+          for (const timer of breakRole.timers) {
+            if (C.isActive(clocks[timer.id], t)) apply(timer.id, (clock, time) => C.reset(clock, time));
+          }
+        }
+      }
+    }
+
+    const breakNow = C.findRole(clocks, "break");
+    if (breakNow && before.break && before.break.id === breakNow.watch.id) {
+      const watch = clocks[breakNow.watch.id];
+      const ms = C.stopwatchMs(watch, t);
+      if (before.break.running && !watch.running && ms > 0) events.push({ role: "break", id: watch.id, ms, endAt: t, endedByStudy: studyStarted });
+    }
+    return events;
+  }
+
+  // Wendet Änderungen auf Kopien an, stempelt sie und verteilt sie.
+  function commit(ids, mutate, { delay = 0, flow = true } = {}) {
     const t = now();
-    if (mutate(draft, t) === false) return false;
-    C.touch(draft, t, role);
-    clocks[id] = draft;
+    const before = flow ? flowState(t) : null;
+    const changed = new Map();
+    const apply = (id, fn) => {
+      const current = clocks[id];
+      if (!current) return false;
+      const draft = JSON.parse(JSON.stringify(current));
+      if (fn(draft, t) === false) return false;
+      C.touch(draft, t, role);
+      clocks[id] = draft;
+      changed.set(id, draft);
+      return true;
+    };
+    for (const id of ids) apply(id, mutate);
+    if (!changed.size) return false;
+    const events = before ? applyFlow(before, t, apply) : [];
     save();
-    push(draft, delay);
+    for (const clock of changed.values()) push(clock, changed.size === 1 ? delay : 0);
     emit("local");
+    for (const event of events) {
+      stopListeners.forEach(listener => {
+        try {
+          listener(event);
+        } catch (error) {
+          console.error(error);
+        }
+      });
+    }
     return true;
   }
 
-  function changeMany(ids, mutate) {
-    const t = now();
-    const changed = [];
-    for (const id of ids) {
-      const current = clocks[id];
-      if (!current) continue;
-      const draft = JSON.parse(JSON.stringify(current));
-      if (mutate(draft, t) === false) continue;
-      C.touch(draft, t, role);
-      clocks[id] = draft;
-      changed.push(draft);
-    }
-    if (!changed.length) return false;
-    save();
-    changed.forEach(clock => push(clock));
-    emit("local");
-    return true;
-  }
+  const change = (id, mutate, options) => commit([id], mutate, options);
+  const changeMany = (ids, mutate, options) => commit(ids, mutate, options);
 
   /* ---------- Firebase ---------- */
 
@@ -296,9 +352,32 @@ export function createController({ role, room, databaseURL, startSync }) {
       return () => listeners.delete(listener);
     },
 
+    // Wird aufgerufen, wenn hier die Study- oder Break-Stoppuhr gestoppt wurde: { role, id, ms, endAt }.
+    onStop(listener) {
+      stopListeners.add(listener);
+      return () => stopListeners.delete(listener);
+    },
+
+    // Zieht eingetragene Zeit von einer Stoppuhr ab (läuft sie inzwischen wieder, läuft sie weiter).
+    consume(id, ms) {
+      return change(id, clock => {
+        if (clock.kind !== "stopwatch") return false;
+        clock.elapsedMs = Math.max(0, clock.elapsedMs - Math.max(0, ms));
+      }, { flow: false });
+    },
+
     toggle(id) { return change(id, (clock, t) => C.toggle(clock, t)); },
     reset(id) { return change(id, (clock, t) => C.reset(clock, t)); },
     adjust(id, minutes) { return change(id, (clock, t) => C.adjust(clock, Number(minutes) * C.MINUTE, t)); },
+    roundSeconds(id, direction) { return change(id, (clock, t) => C.adjust(clock, C.roundSecondsDelta(clock, direction, t), t)); },
+    setRemaining(id, ms) { return change(id, (clock, t) => C.setRemaining(clock, ms, t)); },
+    // Pausiert die Gruppe dieser Uhr (wie „Gruppe pausieren“) – für den Knopf in der Benachrichtigung.
+    pauseGroupOf(id) {
+      const group = C.groupsOf(clocks).find(item => item.clocks.some(clock => clock.id === id));
+      const ids = group ? group.clocks.map(clock => clock.id) : [id];
+      if (C.masterMode(clocks, ids) !== "pause") return false;
+      return api.master(ids);
+    },
     setDuration(id, ms) { return change(id, clock => C.setDuration(clock, ms)); },
     stopAlarm(id) { return change(id, clock => C.stopAlarm(clock)); },
     setMode(id, mode) { return change(id, (clock, t) => C.setMode(clock, mode, t)); },
@@ -400,35 +479,37 @@ export function createController({ role, room, databaseURL, startSync }) {
         const saved = byId[draft.id];
         Object.keys(draft).forEach(key => delete draft[key]);
         Object.assign(draft, JSON.parse(JSON.stringify(saved)));
-      });
+      }, { flow: false });
     },
 
     // Ohne ids: alle Uhren („Alle starten“). Mit ids: nur diese Gruppe.
+    // „Alle …“ löst die Study/Break-Automatik nicht aus (die Study-Zeit bleibt dann auf der Stoppuhr).
     master(ids = null) {
       const wanted = ids ? new Set(ids) : null;
+      const options = { flow: Boolean(ids) };
       const mode = C.masterMode(clocks, ids);
       const visible = C.visibleClocks(clocks).filter(clock => !wanted || wanted.has(clock.id));
       if (mode === "resume") {
         return changeMany(visible.filter(clock => clock.groupPaused).map(clock => clock.id), (clock, t) => {
           clock.groupPaused = false;
           C.start(clock, t);
-        });
+        }, options);
       }
       if (mode === "pause") {
         return changeMany(visible.filter(clock => clock.running).map(clock => clock.id), (clock, t) => {
           C.pause(clock, t);
           clock.groupPaused = true;
-        });
+        }, options);
       }
       return changeMany(visible.map(clock => clock.id), (clock, t) => {
         clock.groupPaused = false;
         if (clock.running) return false;
         return C.start(clock, t);
-      });
+      }, options);
     },
 
     resetAll() {
-      return changeMany(C.visibleClocks(clocks).map(clock => clock.id), (clock, t) => C.reset(clock, t));
+      return changeMany(C.visibleClocks(clocks).map(clock => clock.id), (clock, t) => C.reset(clock, t), { flow: false });
     },
 
     resetMany(ids) {

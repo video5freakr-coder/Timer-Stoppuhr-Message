@@ -3,10 +3,13 @@
 // "verketteter" Timer und wird auch in minimierten Fenstern nur auf 1 Sekunde genau gebremst
 // (statt auf 1 Minute).
 
-import * as C from "./core.js?v=11.2.2";
+import * as C from "./core.js?v=11.3.0";
 
 export function createRuntime(controller, sounds, { alarmAllowed, ambientAllowed, onExpired, onCheck }) {
   let timeout = null;
+  const chimed = new Set();
+  const REMINDER_WINDOW = 5000;
+  const reminderMs = clock => Number(clock.alarm?.reminder || 0) * C.MINUTE;
   const channel = new MessageChannel();
   channel.port1.onmessage = plan;
 
@@ -40,6 +43,21 @@ export function createRuntime(controller, sounds, { alarmAllowed, ambientAllowed
       }
     }
 
+    // Vorwarnung: kurz nachdem die Restzeit unter die eingestellte Grenze fällt, einmal pro Ablauf.
+    if (alarmAllowed()) {
+      for (const clock of clocks) {
+        if (clock.kind !== "timer" || !clock.running || !clock.expiryId || !clock.alarm.enabled) continue;
+        const before = reminderMs(clock);
+        if (!before || clock.durationMs <= before + REMINDER_WINDOW) continue;
+        const left = clock.endsAt - now;
+        const key = `${clock.expiryId}:${before}`;
+        if (left > 0 && left <= before && left > before - REMINDER_WINDOW && !chimed.has(key)) {
+          chimed.add(key);
+          sounds.playReminder?.(Math.max(clock.alarm.volume, 0.06));
+        }
+      }
+    }
+
     sounds.syncAmbient(ambient);
     sounds.syncAlarms(alarms, now);
     onCheck?.({ now, wantsSound: ambient.size + alarms.size > 0, ringing: alarms.size > 0 });
@@ -53,6 +71,8 @@ export function createRuntime(controller, sounds, { alarmAllowed, ambientAllowed
     for (const clock of C.visibleClocks(controller.clocks, "timer")) {
       if (!clock.running || !clock.expiryId) continue;
       if (clock.endsAt > now) next = Math.min(next, clock.endsAt);
+      const reminderAt = clock.endsAt - reminderMs(clock);
+      if (reminderMs(clock) && reminderAt > now) next = Math.min(next, reminderAt);
       else if (C.alarmActive(clock, now)) next = Math.min(next, now + 5000, clock.endsAt + C.alarmWindowMs(clock));
     }
     if (next === Infinity) return;
