@@ -116,7 +116,7 @@ Der Browser darf aus Sicherheitsgründen nicht direkt mit Notion sprechen. Dafü
 
 ## Künftige Updates
 
-Bei jeder neuen Version die Dateien wieder hochladen. Die Versionsnummer steckt in den Dateiverweisen (`?v=11.3.0`), damit Browser nicht mit alten Dateien weiterarbeiten. Die Notion-URL musst du nicht mehr ändern. `config.js` beim Hochladen nicht überschreiben (oder danach die Adressen wieder eintragen). **Ausnahme v11:** `config.js` hat neue Zeilen für Notion. Lade sie einmal mit hoch – die Firebase-Adresse ist darin schon eingetragen.
+Bei jeder neuen Version die Dateien wieder hochladen. Die Versionsnummer steckt in den Dateiverweisen (`?v=11.3.1`), damit Browser nicht mit alten Dateien weiterarbeiten. Die Notion-URL musst du nicht mehr ändern. `config.js` beim Hochladen nicht überschreiben (oder danach die Adressen wieder eintragen). **Ausnahme v11:** `config.js` hat neue Zeilen für Notion. Lade sie einmal mit hoch – die Firebase-Adresse ist darin schon eingetragen.
 
 ## Statusanzeigen
 

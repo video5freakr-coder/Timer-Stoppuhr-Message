@@ -6,7 +6,7 @@
 // Der kleine Knopf ↗ unten rechts holt die App nach vorne, ohne das Mini-Fenster zu schliessen.
 // Unten links: Start/Pause der Gruppe (nur Symbol). Oben links (beim Darüberfahren): zwischen Gruppen wechseln.
 
-import * as C from "./core.js?v=11.3.0";
+import * as C from "./core.js?v=11.3.1";
 
 const MODES = { both: "Beide", stopwatch: "Stoppuhr", timer: "Timer" };
 const ICON_PLAY = '<svg viewBox="0 0 16 16" width="9" height="9" aria-hidden="true"><path d="M4 2.2v11.6L13.4 8z" fill="currentColor"/></svg>';
@@ -81,7 +81,7 @@ export async function openPip(controller, sounds, groupId) {
   const toggle = doc.createElement("button");
   toggle.type = "button";
   toggle.className = "toggle";
-  toggle.dataset.mode = "";
+  toggle.dataset.state = "";
   root.append(toggle);
 
   const groupBar = doc.createElement("div");
@@ -130,11 +130,11 @@ export async function openPip(controller, sounds, groupId) {
       if (row._refs.time.textContent !== time) row._refs.time.textContent = time;
     });
     // Start/Pause der angezeigten Gruppe (wie „Gruppe starten/pausieren/fortsetzen“).
-    const mode = found ? C.masterMode(controller.clocks, found.clocks.map(clock => clock.id)) : "start";
-    if (toggle.dataset.mode !== mode) {
-      toggle.dataset.mode = mode;
-      toggle.innerHTML = mode === "pause" ? ICON_PAUSE : ICON_PLAY;
-      toggle.title = { pause: "Gruppe pausieren", resume: "Gruppe fortsetzen", start: "Gruppe starten" }[mode];
+    const groupState = found ? C.masterMode(controller.clocks, found.clocks.map(clock => clock.id)) : "start";
+    if (toggle.dataset.state !== groupState) {
+      toggle.dataset.state = groupState;
+      toggle.innerHTML = groupState === "pause" ? ICON_PAUSE : ICON_PLAY;
+      toggle.title = { pause: "Gruppe pausieren", resume: "Gruppe fortsetzen", start: "Gruppe starten" }[groupState];
     }
     toggle.hidden = !found;
 

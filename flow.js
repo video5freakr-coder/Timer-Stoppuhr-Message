@@ -5,8 +5,8 @@
 //         wartet in einer Warteschlange auf diesem Gerät, bis der Worker ihn angenommen hat.
 //  Beide Abschnitte kommen zusätzlich mit Uhrzeit in den Break Tracker (Typ Study bzw. Pause).
 
-import * as C from "./core.js?v=11.3.0";
-import { storageKey } from "./app.js?v=11.3.0";
+import * as C from "./core.js?v=11.3.1";
+import { storageKey } from "./app.js?v=11.3.1";
 
 const RETRY_MS = 60000;
 const MAX_QUEUE = 500;

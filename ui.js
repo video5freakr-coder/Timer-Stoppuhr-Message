@@ -2,8 +2,8 @@
 // Karten werden einmal aufgebaut und danach nur gezielt aktualisiert –
 // so verliert ein Eingabefeld nie den Fokus, wenn eine Änderung von der Gegenseite eintrifft.
 
-import * as C from "./core.js?v=11.3.0";
-import { createFlow } from "./flow.js?v=11.3.0";
+import * as C from "./core.js?v=11.3.1";
+import { createFlow } from "./flow.js?v=11.3.1";
 
 const AMBIENT_OPTIONS = Object.entries(C.AMBIENT)
   .map(([value, sound]) => `<option value="${value}">${sound.option}</option>`).join("");

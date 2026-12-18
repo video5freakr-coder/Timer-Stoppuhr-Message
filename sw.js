@@ -1,7 +1,7 @@
 // Service Worker der Windows-App: Offline-Start, Benachrichtigungs-Klicks.
 // Speichert nur die eigenen App-Dateien und die Firebase-Bibliothek – nichts anderes.
 
-const VERSION = "11.3.0";
+const VERSION = "11.3.1";
 const CACHE = `lern-timer-${VERSION}`;
 const APP_FILES = [
   "./companion.html",
